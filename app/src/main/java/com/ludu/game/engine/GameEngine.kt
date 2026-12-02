@@ -1,0 +1,289 @@
+package com.ludu.game.engine
+
+import kotlin.random.Random
+
+/**
+ * Pure, deterministic Ludo rules engine. It never rolls dice itself: callers pass the
+ * dice value in, which keeps it testable and lets the network host be the only source
+ * of randomness.
+ */
+class GameEngine(
+    val rules: RuleSet,
+    private val hooks: List<RuleHook> = RegionalRules.hooksFor(rules),
+) {
+
+    fun newGame(colors: List<PlayerColor>, names: List<String>): GameState {
+        require(colors.size in 2..4) { "2-4 players required" }
+        val initialTokens = buildList {
+            add(if (rules.startWithOneOut) 0 else Board.YARD)
+            add(Board.YARD)
+            add(if (rules.quickMode) Board.FINISH else Board.YARD)
+            add(if (rules.quickMode) Board.FINISH else Board.YARD)
+        }
+        val players = colors.mapIndexed { i, c ->
+            PlayerState(color = c, name = names.getOrElse(i) { c.name }, tokens = initialTokens)
+        }
+        return GameState(players = players)
+    }
+
+    fun rollDice(random: Random = Random.Default): Int = random.nextInt(1, 7)
+
+    // ------------------------------------------------------------------ team & board queries
+
+    fun areTeammates(state: GameState, a: Int, b: Int): Boolean =
+        a == b || (rules.teamPlay && state.players[a].color.teamId == state.players[b].color.teamId)
+
+    fun partnerOf(state: GameState, player: Int): Int? =
+        if (!rules.teamPlay) null
+        else state.players.indices.firstOrNull { it != player && areTeammates(state, player, it) }
+
+    /**
+     * Player indices whose tokens [roller] is allowed to move on [roller]'s turn.
+     *
+     * With [RuleSet.teamPlay] and [RuleSet.partnerSharedControl] enabled (the regional rule),
+     * [roller] may freely move either their own tokens or their partner's tokens on any roll.
+     */
+    fun controllableOwners(state: GameState, roller: Int = state.current): List<Int> {
+        if (!rules.teamPlay) return listOf(roller)
+        val partner = partnerOf(state, roller)
+        return when {
+            rules.partnerSharedControl -> listOfNotNull(roller, partner)
+            state.players[roller].finished -> listOfNotNull(partner)
+            else -> listOf(roller)
+        }
+    }
+
+    fun isSafe(abs: Int): Boolean =
+        rules.safeSquares && (abs in Board.startSquares || (rules.starSquaresSafe && abs in Board.starSquares))
+
+    /** Number of tokens of [player] standing on absolute track square [abs]. */
+    fun tokensAt(state: GameState, player: Int, abs: Int): Int {
+        val p = state.players[player]
+        return p.tokens.count { Board.absolute(p.color, it) == abs }
+    }
+
+    /** Number of tokens belonging to [player]'s side (player + partner in team play) at [abs]. */
+    fun sideTokensAt(state: GameState, player: Int, abs: Int): Int =
+        state.players.indices.filter { areTeammates(state, player, it) }.sumOf { tokensAt(state, it, abs) }
+
+    private fun opponentBlockAt(state: GameState, owner: Int, abs: Int): Boolean =
+        state.players.indices.any { q -> !areTeammates(state, owner, q) && sideTokensAt(state, q, abs) >= 2 }
+
+    fun sideCaptures(state: GameState, owner: Int): Int =
+        state.players.indices.filter { areTeammates(state, owner, it) }.sumOf { state.players[it].captures }
+
+    /** Destination of [token] of [owner] with [dice] when rolled by [roller], or null if illegal. */
+    fun target(state: GameState, owner: Int, token: Int, dice: Int, roller: Int = state.current): Int? {
+        val p = state.players[owner]
+        val from = p.tokens[token]
+        if (from == Board.FINISH) return null
+
+        val to: Int
+        if (from == Board.YARD) {
+            if (dice !in rules.releaseValues) return null
+            to = 0
+            if (rules.blockadeEnabled && opponentBlockAt(state, owner, Board.absolute(p.color, 0)!!)) return null
+        } else {
+            var t = from + dice
+            if (t > Board.FINISH) {
+                if (rules.exactRollToFinish) return null
+                t = Board.FINISH
+            }
+            if (rules.mustCaptureToEnterHome && from <= Board.LAST_TRACK && t > Board.LAST_TRACK && sideCaptures(state, owner) == 0) {
+                return null
+            }
+            if (rules.blockadeEnabled) {
+                for (r in (from + 1)..minOf(t, Board.LAST_TRACK)) {
+                    if (opponentBlockAt(state, owner, Board.absolute(p.color, r)!!)) return null
+                }
+            }
+            to = t
+        }
+        if (hooks.any { !it.allowMove(this, state, roller, owner, token, from, to) }) return null
+        return to
+    }
+
+    fun legalMoves(state: GameState, roller: Int = state.current, dice: Int = state.dice): List<MoveChoice> {
+        if (dice !in 1..6) return emptyList()
+        val owners = controllableOwners(state, roller)
+        return buildList {
+            for (owner in owners) {
+                for (token in state.players[owner].tokens.indices) {
+                    if (target(state, owner, token, dice, roller) != null) {
+                        add(MoveChoice(owner, token))
+                    }
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ actions
+
+    fun roll(state: GameState, dice: Int): GameState {
+        require(state.phase == Phase.ROLL) { "Not in roll phase" }
+        require(dice in 1..6)
+        val sixes = if (dice == 6) state.consecutiveSixes + 1 else 0
+        val updatedPlayers = if (dice == 6) {
+            state.players.toMutableList().also { list ->
+                val cur = list[state.current]
+                list[state.current] = cur.copy(sixes = cur.sixes + 1)
+            }
+        } else {
+            state.players
+        }
+        val history = (state.diceHistory + dice).takeLast(8)
+        val rolled = state.copy(
+            players = updatedPlayers,
+            dice = dice,
+            consecutiveSixes = sixes,
+            version = state.version + 1,
+            rollId = state.rollId + 1,
+            diceHistory = history,
+            turnCount = state.turnCount + 1,
+            lastEvent = GameEvent(EventType.ROLLED, state.current, dice = dice),
+        )
+
+        if (dice == 6 && rules.maxConsecutiveSixes > 0 && sixes >= rules.maxConsecutiveSixes) {
+            return nextTurn(rolled, extraTurn = false, event = GameEvent(EventType.THREE_SIXES, state.current, dice = dice))
+        }
+
+        val afterHooks = hooks.fold(rolled) { s, h -> h.afterRoll(this, s) }
+        val moves = legalMoves(afterHooks)
+        return if (moves.isEmpty()) {
+            val defaultExtra = dice == 6 && rules.sixGivesExtraTurn
+            val extra = hooks.firstNotNullOfOrNull { it.extraTurn(this, afterHooks, state.current, dice, captured = false, reachedHome = false) }
+                ?: defaultExtra
+            nextTurn(afterHooks, extraTurn = extra, event = GameEvent(EventType.NO_MOVE, state.current, dice = dice))
+        } else {
+            afterHooks.copy(phase = Phase.MOVE, movable = moves)
+        }
+    }
+
+    /** Convenience overload for moving one of the current player's own tokens. */
+    fun move(state: GameState, token: Int): GameState = move(state, MoveChoice(state.current, token))
+
+    fun move(state: GameState, choice: MoveChoice): GameState {
+        require(state.phase == Phase.MOVE) { "Not in move phase" }
+        val roller = state.current
+        require(choice.player in controllableOwners(state, roller)) { "Cannot control player ${choice.player}" }
+        val owner = choice.player
+        val token = choice.token
+        val dice = state.dice
+        val to = target(state, owner, token, dice, roller) ?: throw IllegalArgumentException("Illegal move")
+        val ownerState = state.players[owner]
+        val from = ownerState.tokens[token]
+
+        var players = state.players.toMutableList()
+        players[owner] = ownerState.copy(tokens = ownerState.tokens.toMutableList().also { it[token] = to })
+
+        var captured = 0
+        var victim = -1
+        val capturedList = mutableListOf<MoveChoice>()
+        val abs = Board.absolute(ownerState.color, to)
+        if (abs != null && !isSafe(abs)) {
+            val tempState = state.copy(players = players)
+            for (q in players.indices) {
+                // Teammates never cut each other.
+                if (areTeammates(tempState, owner, q)) continue
+                val opp = players[q]
+                val hitIndices = opp.tokens.indices.filter { Board.absolute(opp.color, opp.tokens[it]) == abs }
+                if (hitIndices.isEmpty()) continue
+                if (rules.doubleIsSafe && sideTokensAt(tempState, q, abs) >= 2) continue
+                players[q] = opp.copy(tokens = opp.tokens.mapIndexed { idx, rel -> if (idx in hitIndices) Board.YARD else rel })
+                captured += hitIndices.size
+                victim = q
+                hitIndices.forEach { idx -> capturedList += MoveChoice(q, idx) }
+            }
+        }
+        players[roller] = players[roller].copy(
+            captures = players[roller].captures + captured,
+            moves = players[roller].moves + 1,
+        )
+
+        val reachedHome = to == Board.FINISH
+        val eventType = when {
+            captured > 0 -> EventType.CAPTURED
+            reachedHome -> EventType.REACHED_HOME
+            from == Board.YARD -> EventType.RELEASED
+            else -> EventType.MOVED
+        }
+
+        var after = state.copy(
+            players = players,
+            version = state.version + 1,
+            lastEvent = GameEvent(
+                type = eventType,
+                player = roller,
+                victim = victim,
+                dice = dice,
+                movedOwner = owner,
+                movedToken = token,
+                fromPos = from,
+                toPos = to,
+                capturedTokens = capturedList,
+            ),
+        )
+        after = hooks.fold(after) { s, h -> h.afterMove(this, state, s, roller, choice) }
+        players = after.players.toMutableList()
+        val finalCaptured = after.lastEvent.type == EventType.CAPTURED || captured > 0
+
+        var ranking = after.ranking
+        if (rules.teamPlay) {
+            val teamMembers = players.indices.filter { players[it].color.teamId == players[owner].color.teamId }
+            if (teamMembers.all { players[it].finished }) {
+                val orderedTeam = listOf(roller) + teamMembers.filter { it != roller }
+                val newlyRanked = orderedTeam.filter { it !in ranking }
+                if (newlyRanked.isNotEmpty()) {
+                    ranking = ranking + newlyRanked
+                    after = after.copy(ranking = ranking, lastEvent = after.lastEvent.copy(type = EventType.PLAYER_FINISHED))
+                }
+            }
+        } else if (players[owner].finished && owner !in ranking) {
+            ranking = ranking + owner
+            after = after.copy(ranking = ranking, lastEvent = after.lastEvent.copy(type = EventType.PLAYER_FINISHED))
+        }
+
+        val defaultExtra = (dice == 6 && rules.sixGivesExtraTurn) ||
+            (finalCaptured && rules.captureGivesExtraTurn) ||
+            (reachedHome && rules.homeGivesExtraTurn)
+        val extra = hooks.firstNotNullOfOrNull { it.extraTurn(this, after, roller, dice, captured > 0, reachedHome) }
+            ?: defaultExtra
+
+        return nextTurn(after, extraTurn = extra, event = after.lastEvent)
+    }
+
+    // ------------------------------------------------------------------ turn handling
+
+    private fun nextTurn(state: GameState, extraTurn: Boolean, event: GameEvent): GameState {
+        val unfinished = state.players.indices.filter { it !in state.ranking }
+        val gameDone = if (rules.teamPlay) {
+            val totalTeams = state.players.map { it.color.teamId }.distinct().size
+            val remainingTeams = unfinished.map { state.players[it].color.teamId }.distinct().size
+            unfinished.isEmpty() || (totalTeams >= 2 && remainingTeams <= 1)
+        } else {
+            unfinished.size <= 1
+        }
+        if (gameDone) {
+            return state.copy(
+                phase = Phase.OVER,
+                ranking = state.ranking + unfinished,
+                movable = emptyList(),
+                lastEvent = event.copy(type = EventType.GAME_OVER),
+            )
+        }
+        if (extraTurn && state.current !in state.ranking) {
+            return state.copy(phase = Phase.ROLL, movable = emptyList(), lastEvent = event)
+        }
+        var next = state.current
+        do {
+            next = (next + 1) % state.players.size
+        } while (next in state.ranking)
+        return state.copy(
+            current = next,
+            phase = Phase.ROLL,
+            consecutiveSixes = 0,
+            movable = emptyList(),
+            lastEvent = event,
+        )
+    }
+}

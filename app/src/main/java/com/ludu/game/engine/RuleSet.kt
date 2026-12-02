@@ -1,0 +1,93 @@
+package com.ludu.game.engine
+
+import kotlinx.serialization.Serializable
+
+/**
+ * Curated rule presets matching popular Bangladeshi & modern Ludo modes.
+ */
+enum class RulePreset {
+    /** Default Bangla partnership Ludo: 2v2 opposite corners, free partner control from turn 1. */
+    BANGLA_TEAM,
+    /** Classic individual 2–4 player Ludo. */
+    CLASSIC_SOLO,
+    /** Modern fast-paced 2-token Rush Ludo with 1 token already on start square. */
+    QUICK_RUSH,
+    /** Traditional hardcore regional Ludo: release on 1 & 6, pair safe, blockade, must cut to enter home. */
+    HARDCORE_REGIONAL;
+
+    fun toRuleSet(): RuleSet = when (this) {
+        BANGLA_TEAM -> RuleSet()
+        CLASSIC_SOLO -> RuleSet(
+            teamPlay = false,
+            partnerSharedControl = false,
+        )
+        QUICK_RUSH -> RuleSet(
+            teamPlay = false,
+            partnerSharedControl = false,
+            quickMode = true,
+            startWithOneOut = true,
+        )
+        HARDCORE_REGIONAL -> RuleSet(
+            teamPlay = true,
+            partnerSharedControl = true,
+            releaseValues = setOf(1, 6),
+            blockadeEnabled = true,
+            doubleIsSafe = true,
+            mustCaptureToEnterHome = true,
+            customRules = setOf("pair_cuts_pair"),
+        )
+    }
+}
+
+/**
+ * All configurable game rules.
+ *
+ * Every regional ("আঞ্চলিক") and modern variation that can be expressed as a switch or parameter
+ * lives here, so it can be toggled from the Rules / Lobby screen and is sent from the
+ * host to every connected phone when a network game starts.
+ */
+@Serializable
+data class RuleSet(
+    /**
+     * Team / Partnership mode (দলগত খেলা):
+     * Opposite colours play as a team (Red + Yellow vs Green + Blue).
+     * Teammates never cut each other, and a team wins when all 8 of its tokens reach home.
+     */
+    val teamPlay: Boolean = true,
+    /**
+     * Regional partner rule: on your turn, with any dice value, you may freely bring out
+     * or move either your own token or your partner's token with no prior requirement.
+     * (When false in [teamPlay], you can only move your partner's tokens after your own 4 are home.)
+     */
+    val partnerSharedControl: Boolean = true,
+    /** Dice values that let a token leave the yard. Classic: only 6. Some regions also allow 1. */
+    val releaseValues: Set<Int> = setOf(6),
+    /** Rolling a 6 gives another roll. */
+    val sixGivesExtraTurn: Boolean = true,
+    /** Rolling this many sixes in a row forfeits the turn (0 = no limit). */
+    val maxConsecutiveSixes: Int = 3,
+    /** Capturing (cutting / "কাটা") an opponent token gives another roll. */
+    val captureGivesExtraTurn: Boolean = true,
+    /** Bringing a token home gives another roll. */
+    val homeGivesExtraTurn: Boolean = true,
+    /** Start squares are safe (tokens there cannot be captured). */
+    val safeSquares: Boolean = true,
+    /** Star squares are safe as well (needs [safeSquares]). */
+    val starSquaresSafe: Boolean = true,
+    /** Two or more tokens of the same side on one square form a block opponents cannot pass or land on. */
+    val blockadeEnabled: Boolean = false,
+    /** Two or more tokens of the same side on one square ("জোড়া") cannot be captured. */
+    val doubleIsSafe: Boolean = false,
+    /** A player/team must capture at least one opponent token before entering the home column. */
+    val mustCaptureToEnterHome: Boolean = false,
+    /** An exact roll is required to reach home. If false, an overshoot just lands on home. */
+    val exactRollToFinish: Boolean = true,
+    /** Modern Quick Ludo mode: 2 active tokens per player (2 already home) for fast 5-minute matches. */
+    val quickMode: Boolean = false,
+    /** Start the match with 1 token per player already placed on their starting square. */
+    val startWithOneOut: Boolean = false,
+    /** Per-turn countdown timer in seconds (0 = unlimited, or 15 / 30 / 45). */
+    val turnTimerSeconds: Int = 0,
+    /** IDs of extra custom regional rules (see [RegionalRules]) that are switched on. */
+    val customRules: Set<String> = emptySet(),
+)

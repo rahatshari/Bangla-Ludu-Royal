@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">লুডু রয়্যাল</string>
+    <string name="default_player_name">খেলোয়াড়</string>
+    <string name="player">খেলোয়াড়</string>
+    <string name="computer">কম্পিউটার</string>
+    <string name="you">আপনি</string>
+
+    <string name="red">লাল</string>
+    <string name="green">সবুজ</string>
+    <string name="yellow">হলুদ</string>
+    <string name="blue">নীল</string>
+
+    <!-- Home & Profile -->
+    <string name="home_subtitle">আধুনিক বাংলা লুডু · অফলাইন ও মাল্টিপ্লেয়ার</string>
+    <string name="level_badge">লেভেল %1$d</string>
+    <string name="wins_short">জয়: %1$d</string>
+    <string name="streak_short">ধারা: %1$d🔥</string>
+    <string name="resume_game">অসমাপ্ত খেলা চালিয়ে যান</string>
+    <string name="resume_game_desc">আগের ম্যাচটি যেখানে রেখেছিলেন সেখান থেকেই শুরু করুন</string>
+    <string name="discard_saved">মুছুন</string>
+
+    <string name="section_quick_play">গেম মোড বেছে নিন</string>
+    <string name="mode_bangla_team">বাংলা জুটি লুডু (2v2)</string>
+    <string name="mode_bangla_team_desc">লাল+হলুদ বনাম সবুজ+নীল · পার্টনারের গুটি অবাধে চালানো</string>
+    <string name="mode_quick_rush">কুইক লুডু · দ্রুত ম্যাচ</string>
+    <string name="mode_quick_rush_desc">২ গুটির দ্রুত খেলা · শুরুতেই ১টি গুটি মাঠে</string>
+    <string name="mode_classic_solo">ক্লাসিক একক লুডু</string>
+    <string name="mode_classic_solo_desc">২–৪ জন খেলোয়াড় বা কম্পিউটারের বিরুদ্ধে</string>
+    <string name="play_local">কাস্টম লোকাল লবি</string>
+    <string name="play_local_desc">আপনার পছন্দের নিয়মে এক ফোনে বন্ধু বা এআই-এর সাথে</string>
+
+    <string name="section_multiplayer">অফলাইন মাল্টিপ্লেয়ার (একসাথে বসে)</string>
+    <string name="host_wifi">হোস্ট · ওয়াইফাই / হটস্পট</string>
+    <string name="host_bt">হোস্ট · ব্লুটুথ</string>
+    <string name="join_wifi">যোগ দিন · ওয়াইফাই</string>
+    <string name="join_bt">যোগ দিন · ব্লুটুথ</string>
+    <string name="rules">নিয়মাবলী</string>
+    <string name="stats_title">প্রোফাইল ও রেকর্ড</string>
+    <string name="settings">সেটিংস</string>
+
+    <!-- Stats & Profile Screen -->
+    <string name="choose_avatar">অ্যাভাটার বেছে নিন</string>
+    <string name="xp_progress">অভিজ্ঞতা (XP): %1$d / 150</string>
+    <string name="stat_matches">মোট ম্যাচ</string>
+    <string name="stat_wins">মোট জয়</string>
+    <string name="stat_team_wins">দলগত জয়</string>
+    <string name="stat_win_rate">জয়ের হার</string>
+    <string name="stat_captures">গুটি কাটা</string>
+    <string name="stat_sixes">মোট ছক্কা</string>
+    <string name="stat_best_streak">সেরা জয়ের ধারা</string>
+    <string name="reset_stats">রেকর্ড রিসেট করুন</string>
+
+    <!-- Lobby -->
+    <string name="lobby_local">ম্যাচ লবি</string>
+    <string name="lobby_host">মাল্টিপ্লেয়ার হোস্ট লবি</string>
+    <string name="lobby_client">গেম লবি (যুক্ত)</string>
+    <string name="host_wifi_help">বন্ধুদের একই ওয়াইফাই বা এই ফোনের হটস্পটে যুক্ত হয়ে \"যোগ দিন · ওয়াইফাই\" চাপতে বলুন। হোস্ট আইপি: %1$s</string>
+    <string name="host_bt_help">বন্ধুদের ব্লুটুথ চালু করে \"যোগ দিন · ব্লুটুথ\" থেকে \"%1$s\" বেছে নিতে বলুন।</string>
+    <string name="host_starting">সার্ভার চালু হচ্ছে…</string>
+    <string name="connected_count">যুক্ত ফোন: %1$d</string>
+    <string name="tap_seat_hint">আসন বদলাতে ট্যাপ করুন: খালি → খেলোয়াড় → কম্পিউটার</string>
+    <string name="seat_empty">খালি আসন</string>
+    <string name="seat_local">খেলোয়াড় (এই ফোন)</string>
+    <string name="seat_ai">কম্পিউটার (AI)</string>
+    <string name="seat_remote">খেলোয়াড় (অন্য ফোন)</string>
+    <string name="start_game">খেলা শুরু করুন</string>
+    <string name="waiting_host">হোস্ট খেলা শুরু করার অপেক্ষায়…</string>
+    <string name="need_two_players">কমপক্ষে ২ জন খেলোয়াড় লাগবে</string>
+    <string name="need_four_for_team">দলগত খেলায় ৪টি আসনই লাগবে (খালি আসনে ট্যাপ করে খেলোয়াড় বা কম্পিউটার নিন)</string>
+    <string name="team_a">দল ১ (লাল + হলুদ)</string>
+    <string name="team_b">দল ২ (সবুজ + নীল)</string>
+    <string name="team_short_a">দল ১</string>
+    <string name="team_short_b">দল ২</string>
+    <string name="swap_seat">আসন অদলবদল</string>
+    <string name="swap_seat_hint">কার সাথে আসন বদলাবেন সেই আসনে ট্যাপ করুন</string>
+    <string name="player_joined">%1$s লবিতে যোগ দিয়েছে</string>
+    <string name="player_left">%1$s খেলা ছেড়ে চলে গেছে</string>
+
+    <!-- Presets -->
+    <string name="preset_label">দ্রুত নিয়ম প্রিসেট</string>
+    <string name="preset_bangla_team">বাংলা জুটি (ডিফল্ট)</string>
+    <string name="preset_classic">ক্লাসিক একক</string>
+    <string name="preset_quick">কুইক লুডু</string>
+    <string name="preset_hardcore">কঠিন আঞ্চলিক</string>
+
+    <!-- Join -->
+    <string name="join_title_wifi">ওয়াইফাই / হটস্পট দিয়ে যোগ দিন</string>
+    <string name="join_title_bt">ব্লুটুথ দিয়ে যোগ দিন</string>
+    <string name="join_wifi_help">এই ফোনটি হোস্টের হটস্পটে (বা একই ওয়াইফাইতে) যুক্ত করুন। নিচে পাওয়া গেমগুলো দেখাবে।</string>
+    <string name="join_hotspot_owner">হটস্পট হোস্টে সরাসরি যুক্ত হন (%1$s)</string>
+    <string name="found_games">খুঁজে পাওয়া গেম</string>
+    <string name="searching">নেটওয়ার্কে খোঁজা হচ্ছে…</string>
+    <string name="manual_ip">হোস্টের আইপি ঠিকানা</string>
+    <string name="connect">যুক্ত হন</string>
+    <string name="connecting">যুক্ত হচ্ছে…</string>
+    <string name="bt_devices">ডিভাইস তালিকা (হোস্ট ফোনটি বেছে নিন)</string>
+    <string name="scan">স্ক্যান করুন</string>
+    <string name="paired">পেয়ার করা</string>
+    <string name="bt_help">হোস্টকে আগে \"হোস্ট · ব্লুটুথ\" চাপতে হবে। ফোনগুলো পেয়ার করা থাকলে দ্রুত যুক্ত হয়।</string>
+    <string name="connect_failed">যুক্ত হওয়া যায়নি: %1$s</string>
+    <string name="host_failed">গেম সার্ভার চালু করা যায়নি: %1$s</string>
+    <string name="reject_full">গেমে আর আসন খালি নেই</string>
+    <string name="reject_started">খেলা ইতিমধ্যে শুরু হয়ে গেছে</string>
+    <string name="reject_version">অ্যাপের ভার্সন আলাদা — দুই ফোনেই আপডেট করুন</string>
+    <string name="host_left">হোস্ট খেলা ছেড়ে চলে গেছে</string>
+    <string name="disconnected">সংযোগ বিচ্ছিন্ন হয়েছে</string>
+    <string name="bt_unavailable">এই ফোনে ব্লুটুথ নেই</string>
+    <string name="permission_needed">ব্লুটুথ ব্যবহারের অনুমতি দরকার</string>
+
+    <!-- Game Arena -->
+    <string name="turn_of">%1$s-এর পালা</string>
+    <string name="your_turn_roll">আপনার পালা — ছক্কায় ট্যাপ করুন</string>
+    <string name="your_turn_move">কোন গুটি চালবেন বেছে নিন</string>
+    <string name="your_turn_move_partner">নিজের বা পার্টনারের যেকোনো গুটি চালুন!</string>
+    <string name="waiting_for">%1$s-এর চালের অপেক্ষায়…</string>
+    <string name="ev_no_move">%1$s %2$d তুলেছে — বৈধ চাল নেই</string>
+    <string name="ev_three_sixes">%1$s পরপর ৩টি ছক্কা তুলেছে — পালা বাতিল!</string>
+    <string name="ev_captured">%1$s, %2$s-এর গুটি কেটে দিয়েছে! ⚔️</string>
+    <string name="ev_home">%1$s একটি গুটি ঘরে তুলেছে! 🏠</string>
+    <string name="ev_released">%1$s ঘর থেকে গুটি মাঠে নামিয়েছে!</string>
+    <string name="ev_finished">%1$s সব গুটি ঘরে তুলেছে! 🎉</string>
+    <string name="undo_move">আগের চালে ফিরুন</string>
+    <string name="quick_chat">কুইক চ্যাট ও ইমোজি</string>
+    <string name="dice_history">সাম্প্রতিক দান:</string>
+    <string name="chat_hurry">তাড়াতাড়ি চালুন! ⏳</string>
+    <string name="chat_partner_move">পার্টনার, আমার গুটি চালো! 🤝</string>
+    <string name="chat_nice">দারুণ দান! 🔥</string>
+    <string name="chat_oh_no">হায় হায়, কেটে দিল! 😱</string>
+    <string name="chat_gg">খেলা জমে গেছে! 😎</string>
+    <string name="chat_thanks">ধন্যবাদ পার্টনার! 🙏</string>
+
+    <!-- Game Over -->
+    <string name="game_over">খেলা সমাপ্ত!</string>
+    <string name="winning_team">বিজয়ী জুটি: %1$s ও %2$s</string>
+    <string name="winner_solo">চ্যাম্পিয়ন: %1$s</string>
+    <string name="match_summary_stats">কাটা: %1$d · ছক্কা: %2$d</string>
+    <string name="rank_n">%1$d.</string>
+    <string name="rematch">আবার খেলুন</string>
+    <string name="home">হোমে ফিরুন</string>
+    <string name="leave_title">খেলা ছেড়ে যাবেন?</string>
+    <string name="leave_msg">লোকাল খেলা হলে হোম থেকে পরে আবার শুরু করতে পারবেন, তবে মাল্টিপ্লেয়ার সংযোগ বন্ধ হয়ে যাবে।</string>
+    <string name="leave">বেরিয়ে যান</string>
+    <string name="cancel">থাকুন</string>
+
+    <!-- Rules -->
+    <string name="rules_title">খেলার নিয়মাবলী</string>
+    <string name="rules_readonly">মাল্টিপ্লেয়ারে নিয়ম শুধুমাত্র হোস্ট পরিবর্তন করতে পারে</string>
+    <string name="modern_rules_section">আধুনিক গেম মোড ও টাইমার</string>
+    <string name="rule_quick_mode">কুইক লুডু (প্রতি খেলোয়াড়ের ২টি সচল গুটি, দ্রুত ম্যাচ)</string>
+    <string name="rule_start_one_out">শুরুতেই ১টি গুটি শুরুর ঘরে মাঠে থাকবে</string>
+    <string name="rule_turn_timer">প্রতি চালের সময়সীমা (টার্ন টাইমার)</string>
+    <string name="timer_off">বন্ধ</string>
+    <string name="timer_seconds">%1$d সে.</string>
+    <string name="rule_team_play">দলগত জুটি খেলা (লাল + হলুদ বনাম সবুজ + নীল; দলের সব গুটি ঘরে উঠলে জয়)</string>
+    <string name="rule_partner_shared">শুরু থেকেই যেকোনো দানে নিজের বা পার্টনারের গুটি নামানো ও চালানো যাবে</string>
+    <string name="rule_release">ঘর থেকে গুটি বের করতে যে দান লাগবে</string>
+    <string name="rule_six_extra">ছক্কা (৬) উঠলে বোনাস দান</string>
+    <string name="rule_max_sixes">পরপর কয়টি ছক্কা উঠলে পালা বাতিল</string>
+    <string name="rule_max_sixes_off">সীমা নেই</string>
+    <string name="rule_capture_extra">প্রতিপক্ষের গুটি কাটলে বোনাস দান</string>
+    <string name="rule_home_extra">গুটি ঘরে উঠলে বোনাস দান</string>
+    <string name="rule_safe">রঙিন শুরুর ঘরগুলো নিরাপদ</string>
+    <string name="rule_star_safe">তারকা (★) চিহ্নিত ঘরগুলো নিরাপদ</string>
+    <string name="rule_blockade">অবরোধ: একই দলের দুটি গুটি একসাথে থাকলে প্রতিপক্ষের পথ বন্ধ</string>
+    <string name="rule_double_safe">জোড়া গুটি নিরাপদ (একসাথে দুটি গুটি কাটা যাবে না)</string>
+    <string name="rule_must_capture">পাকা নিয়ম: ঘরে ঢোকার আগে অন্তত ১টি গুটি কাটতে হবে</string>
+    <string name="rule_exact">ঘরে উঠতে একদম সঠিক দান লাগবে</string>
+    <string name="regional_rules">বিশেষ আঞ্চলিক নিয়মসমূহ</string>
+    <string name="reset_defaults">ডিফল্ট নিয়মে ফেরান</string>
+
+    <!-- Settings -->
+    <string name="your_name">আপনার নাম</string>
+    <string name="board_skin_label">বোর্ড ও অ্যারেনা থিম</string>
+    <string name="skin_royal">রয়্যাল ক্লাসিক</string>
+    <string name="skin_midnight">মিডনাইট গোল্ড (ডার্ক)</string>
+    <string name="skin_wooden">কাঠের ঐতিহ্য</string>
+    <string name="ai_difficulty_label">কম্পিউটারের (AI) দক্ষতা</string>
+    <string name="ai_easy">সহজ</string>
+    <string name="ai_medium">সাধারণ</string>
+    <string name="ai_hard">দক্ষ (স্মার্ট)</string>
+    <string name="sound_effects">সাউন্ড ইফেক্ট</string>
+    <string name="haptic_vibration">ভাইব্রেশন (হ্যাপটিক্স)</string>
+    <string name="language">ভাষা (Language)</string>
+    <string name="lang_system">ফোনের ডিফল্ট ভাষা</string>
+    <string name="auto_move">একটি মাত্র বৈধ চাল থাকলে স্বয়ংক্রিয়ভাবে চালবে</string>
+    <string name="back">পেছনে</string>
+</resources>

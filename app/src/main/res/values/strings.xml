@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Ludu Royal</string>
+    <string name="default_player_name">Player</string>
+    <string name="player">Player</string>
+    <string name="computer">Computer</string>
+    <string name="you">You</string>
+
+    <string name="red">Red</string>
+    <string name="green">Green</string>
+    <string name="yellow">Yellow</string>
+    <string name="blue">Blue</string>
+
+    <!-- Home & Profile -->
+    <string name="home_subtitle">Modern Bangla Ludo · Offline &amp; Local Multiplayer</string>
+    <string name="level_badge">Lv. %1$d</string>
+    <string name="wins_short">Wins: %1$d</string>
+    <string name="streak_short">Streak: %1$d🔥</string>
+    <string name="resume_game">Resume Saved Match</string>
+    <string name="resume_game_desc">Continue your unfinished local game right where you left off</string>
+    <string name="discard_saved">Discard</string>
+
+    <string name="section_quick_play">Select Game Mode</string>
+    <string name="mode_bangla_team">Bangla Team Ludo (2v2)</string>
+    <string name="mode_bangla_team_desc">Red+Yellow vs Green+Blue · Move own or partner tokens freely</string>
+    <string name="mode_quick_rush">Quick Ludo · Fast Rush</string>
+    <string name="mode_quick_rush_desc">Fast 2-token mode · Starts with 1 token on track</string>
+    <string name="mode_classic_solo">Classic Solo Ludo</string>
+    <string name="mode_classic_solo_desc">2–4 players free-for-all against friends or AI</string>
+    <string name="play_local">Custom Local Lobby</string>
+    <string name="play_local_desc">Pass &amp; play or vs AI with your custom regional rules</string>
+
+    <string name="section_multiplayer">Offline Multiplayer (Nearby)</string>
+    <string name="host_wifi">Host · WiFi / Hotspot</string>
+    <string name="host_bt">Host · Bluetooth</string>
+    <string name="join_wifi">Join · WiFi</string>
+    <string name="join_bt">Join · Bluetooth</string>
+    <string name="rules">Rules</string>
+    <string name="stats_title">Profile &amp; Stats</string>
+    <string name="settings">Settings</string>
+
+    <!-- Stats & Profile Screen -->
+    <string name="choose_avatar">Choose Avatar</string>
+    <string name="xp_progress">Experience (XP): %1$d / 150</string>
+    <string name="stat_matches">Matches</string>
+    <string name="stat_wins">Total Wins</string>
+    <string name="stat_team_wins">Team Wins</string>
+    <string name="stat_win_rate">Win Rate</string>
+    <string name="stat_captures">Captures</string>
+    <string name="stat_sixes">Sixes Rolled</string>
+    <string name="stat_best_streak">Best Streak</string>
+    <string name="reset_stats">Reset Statistics</string>
+
+    <!-- Lobby -->
+    <string name="lobby_local">Match Lobby</string>
+    <string name="lobby_host">Multiplayer Host Lobby</string>
+    <string name="lobby_client">Game Lobby (Connected)</string>
+    <string name="host_wifi_help">Ask friends to join the same WiFi or this phone\'s hotspot and tap \"Join · WiFi\". Host IP: %1$s</string>
+    <string name="host_bt_help">Ask friends to turn on Bluetooth and select \"%1$s\" under \"Join · Bluetooth\".</string>
+    <string name="host_starting">Starting server…</string>
+    <string name="connected_count">Connected phones: %1$d</string>
+    <string name="tap_seat_hint">Tap a seat to cycle: Empty → Player → Computer</string>
+    <string name="seat_empty">Empty seat</string>
+    <string name="seat_local">Player (this phone)</string>
+    <string name="seat_ai">Computer (AI)</string>
+    <string name="seat_remote">Player (remote phone)</string>
+    <string name="start_game">Start Match</string>
+    <string name="waiting_host">Waiting for host to start the match…</string>
+    <string name="need_two_players">At least 2 players are needed</string>
+    <string name="need_four_for_team">Team play needs all 4 seats filled (tap empty seats to add Player or Computer)</string>
+    <string name="team_a">Team 1 (Red + Yellow)</string>
+    <string name="team_b">Team 2 (Green + Blue)</string>
+    <string name="team_short_a">Team 1</string>
+    <string name="team_short_b">Team 2</string>
+    <string name="swap_seat">Swap seat</string>
+    <string name="swap_seat_hint">Tap another seat to swap partnerships</string>
+    <string name="player_joined">%1$s joined the lobby</string>
+    <string name="player_left">%1$s left the game</string>
+
+    <!-- Presets -->
+    <string name="preset_label">Quick Rule Presets</string>
+    <string name="preset_bangla_team">Bangla Team (Default)</string>
+    <string name="preset_classic">Classic Solo</string>
+    <string name="preset_quick">Quick Ludo</string>
+    <string name="preset_hardcore">Hardcore Regional</string>
+
+    <!-- Join -->
+    <string name="join_title_wifi">Join via WiFi / Hotspot</string>
+    <string name="join_title_bt">Join via Bluetooth</string>
+    <string name="join_wifi_help">Connect this phone to the host\'s hotspot (or the same WiFi). Nearby games appear below.</string>
+    <string name="join_hotspot_owner">Connect to Hotspot Owner (%1$s)</string>
+    <string name="found_games">Discovered Games</string>
+    <string name="searching">Scanning network…</string>
+    <string name="manual_ip">Host IP address</string>
+    <string name="connect">Connect</string>
+    <string name="connecting">Connecting…</string>
+    <string name="bt_devices">Devices (select host phone)</string>
+    <string name="scan">Scan</string>
+    <string name="paired">Paired</string>
+    <string name="bt_help">The host must tap \"Host · Bluetooth\" first. Pre-paired phones connect fastest.</string>
+    <string name="connect_failed">Could not connect: %1$s</string>
+    <string name="host_failed">Could not start game server: %1$s</string>
+    <string name="reject_full">The game is already full</string>
+    <string name="reject_started">The match has already started</string>
+    <string name="reject_version">Different app version — please update both phones</string>
+    <string name="host_left">The host left the game</string>
+    <string name="disconnected">Disconnected from host</string>
+    <string name="bt_unavailable">Bluetooth is not available on this device</string>
+    <string name="permission_needed">Bluetooth permission is required</string>
+
+    <!-- Game Arena -->
+    <string name="turn_of">%1$s\'s turn</string>
+    <string name="your_turn_roll">Your turn — tap the dice</string>
+    <string name="your_turn_move">Select a token to move</string>
+    <string name="your_turn_move_partner">Move yours or your partner\'s token!</string>
+    <string name="waiting_for">Waiting for %1$s…</string>
+    <string name="ev_no_move">%1$s rolled %2$d — no legal move</string>
+    <string name="ev_three_sixes">%1$s rolled three 6s — turn forfeited!</string>
+    <string name="ev_captured">%1$s cut %2$s\'s token! ⚔️</string>
+    <string name="ev_home">%1$s brought a token home! 🏠</string>
+    <string name="ev_released">%1$s released a token onto the track!</string>
+    <string name="ev_finished">%1$s finished all tokens! 🎉</string>
+    <string name="undo_move">Undo last move</string>
+    <string name="quick_chat">Quick Chat &amp; Emoji</string>
+    <string name="dice_history">Recent rolls:</string>
+    <string name="chat_hurry">Hurry up! ⏳</string>
+    <string name="chat_partner_move">Partner, move my token! 🤝</string>
+    <string name="chat_nice">Awesome roll! 🔥</string>
+    <string name="chat_oh_no">Oh no, got cut! 😱</string>
+    <string name="chat_gg">What a match! 😎</string>
+    <string name="chat_thanks">Thanks partner! 🙏</string>
+
+    <!-- Game Over -->
+    <string name="game_over">Match Complete!</string>
+    <string name="winning_team">Winning Team: %1$s &amp; %2$s</string>
+    <string name="winner_solo">Champion: %1$s</string>
+    <string name="match_summary_stats">Cuts: %1$d · Sixes: %2$d</string>
+    <string name="rank_n">%1$d.</string>
+    <string name="rematch">Play Again</string>
+    <string name="home">Back to Home</string>
+    <string name="leave_title">Leave Match?</string>
+    <string name="leave_msg">Local games are saved automatically so you can resume later; multiplayer connections will close.</string>
+    <string name="leave">Leave</string>
+    <string name="cancel">Stay</string>
+
+    <!-- Rules -->
+    <string name="rules_title">Game Rules</string>
+    <string name="rules_readonly">Rules are controlled by the host</string>
+    <string name="modern_rules_section">Modern Modes &amp; Turn Timer</string>
+    <string name="rule_quick_mode">Quick Ludo (2 active tokens per player for fast matches)</string>
+    <string name="rule_start_one_out">Start match with 1 token already out on start square</string>
+    <string name="rule_turn_timer">Turn timer limit</string>
+    <string name="timer_off">Off</string>
+    <string name="timer_seconds">%1$ds</string>
+    <string name="rule_team_play">Team play (Red + Yellow vs Green + Blue; all team tokens home to win)</string>
+    <string name="rule_partner_shared">Move or release partner\'s tokens freely on any roll (no restriction)</string>
+    <string name="rule_release">Dice values to leave the house</string>
+    <string name="rule_six_extra">Extra roll on 6</string>
+    <string name="rule_max_sixes">Consecutive sixes that forfeit the turn</string>
+    <string name="rule_max_sixes_off">No limit</string>
+    <string name="rule_capture_extra">Extra roll after cutting an opponent token</string>
+    <string name="rule_home_extra">Extra roll when a token reaches home</string>
+    <string name="rule_safe">Colored start squares are safe</string>
+    <string name="rule_star_safe">Star (★) squares are safe</string>
+    <string name="rule_blockade">Blockade: two friendly tokens block opponents from passing</string>
+    <string name="rule_double_safe">Safe pair: two friendly tokens together cannot be cut</string>
+    <string name="rule_must_capture">Must cut at least one opponent token before entering home</string>
+    <string name="rule_exact">Exact roll needed to reach home</string>
+    <string name="regional_rules">Additional Regional Rules</string>
+    <string name="reset_defaults">Reset to Default</string>
+
+    <!-- Settings -->
+    <string name="your_name">Your Name</string>
+    <string name="board_skin_label">Board &amp; Arena Theme</string>
+    <string name="skin_royal">Royal Classic</string>
+    <string name="skin_midnight">Midnight Gold (Dark)</string>
+    <string name="skin_wooden">Wooden Heritage</string>
+    <string name="ai_difficulty_label">Computer (AI) Skill</string>
+    <string name="ai_easy">Easy</string>
+    <string name="ai_medium">Medium</string>
+    <string name="ai_hard">Pro (Smart)</string>
+    <string name="sound_effects">Sound Effects</string>
+    <string name="haptic_vibration">Haptic Vibration</string>
+    <string name="language">Language</string>
+    <string name="lang_system">System default</string>
+    <string name="auto_move">Auto-move when only one distinct move exists</string>
+    <string name="back">Back</string>
+</resources>
