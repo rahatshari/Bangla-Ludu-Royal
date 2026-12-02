@@ -2,6 +2,8 @@
 
 ইন্টারনেট ছাড়াই বন্ধু ও পরিবারের সাথে খেলার জন্য আধুনিক ফিচারসমৃদ্ধ একটি সম্পূর্ণ **বাংলা লুডু** অ্যাপ।
 
+📥 **সরাসরি APK ডাউনলোড করুন:** [ludu-royal-debug.apk](https://github.com/rahatshari/Bangla-Ludu-Royal/raw/main/dist/ludu-royal-debug.apk) *(অথবা GitHub Actions-এর Artifacts থেকে `ludu-royal-apk` ডাউনলোড করুন)*
+
 ## মূল ফিচারসমূহ
 
 ### ১. আপনার আঞ্চলিক দলগত (জুটি) নিয়ম (ডিফল্টভাবে চালু)
