@@ -1,6 +1,7 @@
 package com.ludu.game.net
 
 import android.util.Log
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -8,76 +9,196 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.SocketTimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 
+sealed interface BoundedLineResult {
+    data class Ok(val line: String) : BoundedLineResult
+    data object Eof : BoundedLineResult
+    data object TooLong : BoundedLineResult
+}
+
 /**
- * A bidirectional, line-based message link over any byte stream
+ * Reads a single UTF-8 `\n`-terminated line up to [maxBytes] bytes without allocating
+ * unbounded heap memory (prevents remote OOM DoS on open LAN sockets).
+ */
+internal fun readBoundedUtf8Line(
+    input: InputStream,
+    maxBytes: Int = Link.MAX_LINE_BYTES,
+): BoundedLineResult {
+    val buffer = ByteArrayOutputStream(256)
+    while (true) {
+        val b = input.read()
+        if (b == -1) {
+            return if (buffer.size() == 0) {
+                BoundedLineResult.Eof
+            } else {
+                BoundedLineResult.Ok(buffer.toString(Charsets.UTF_8.name()).trimEnd('\r'))
+            }
+        }
+        if (b == '\n'.code) {
+            return BoundedLineResult.Ok(buffer.toString(Charsets.UTF_8.name()).trimEnd('\r'))
+        }
+        if (buffer.size() >= maxBytes) {
+            return BoundedLineResult.TooLong
+        }
+        buffer.write(b)
+    }
+}
+
+/**
+ * A bidirectional, bounded line-based message link over any byte stream
  * (TCP socket for WiFi/hotspot, RFCOMM socket for Bluetooth).
+ *
+ * Enforces a strict 16 KB frame ceiling, tracks last-activity timestamps for keepalive,
+ * caps consecutive malformed frames, and never logs raw payload strings (protecting PINs/tokens).
  */
 class Link(
     input: InputStream,
     output: OutputStream,
     private val closeable: Closeable,
     val label: String,
+    private val clockMs: () -> Long = { System.currentTimeMillis() },
 ) {
-    private val reader = input.bufferedReader(Charsets.UTF_8)
+    private val bufferedInput = if (input is BufferedInputStream) input else BufferedInputStream(input, 4096)
     private val writer = output.bufferedWriter(Charsets.UTF_8)
     private val writeLock = Mutex()
     private val closed = AtomicBoolean(false)
 
     /** Id assigned by the host after [Msg.Hello] (host side only). */
-    @Volatile var clientId: String = ""
+    @Volatile
+    var clientId: String = ""
+
+    /** Timestamp (ms) of the most recent valid frame received on this link (used by Ping/Pong watchdog). */
+    @Volatile
+    var lastSeenMs: Long = clockMs()
+        private set
+
+    /** Diagnostic reason why the link closed (`""`, `"eof"`, `"oversized"`, `"malformed"`, `"timeout"`, `"io"`). */
+    @Volatile
+    var closeReason: String = ""
+        private set
 
     val isClosed: Boolean get() = closed.get()
 
-    fun startReading(scope: CoroutineScope, onMessage: suspend (Msg) -> Unit, onClosed: suspend () -> Unit): Job =
-        scope.launch(Dispatchers.IO) {
-            try {
-                while (true) {
-                    val line = reader.readLine() ?: break
-                    if (line.isBlank()) continue
-                    val msg = try {
-                        decodeMsg(line)
-                    } catch (e: Exception) {
-                        Log.w(TAG, "Bad message from $label: $line", e)
-                        continue
-                    }
-                    withContext(Dispatchers.Main) { onMessage(msg) }
-                }
-            } catch (e: Exception) {
-                Log.i(TAG, "Link $label read ended: ${e.message}")
-            } finally {
-                close()
-                withContext(Dispatchers.Main) { onClosed() }
-            }
-        }
+    fun touchSeen() {
+        lastSeenMs = clockMs()
+    }
 
-    suspend fun send(msg: Msg) {
+    fun startReading(
+        scope: CoroutineScope,
+        onMessage: suspend (Msg) -> Unit,
+        onClosed: suspend () -> Unit,
+        ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+        callbackDispatcher: CoroutineDispatcher = Dispatchers.Main,
+    ): Job = scope.launch(ioDispatcher) {
+        var consecutiveMalformed = 0
+        try {
+            while (!isClosed) {
+                val res = readBoundedUtf8Line(bufferedInput, MAX_LINE_BYTES)
+                when (res) {
+                    is BoundedLineResult.Eof -> {
+                        if (closeReason.isEmpty()) closeReason = REASON_EOF
+                        break
+                    }
+                    is BoundedLineResult.TooLong -> {
+                        safeLogWarn("Frame exceeded $MAX_LINE_BYTES bytes on $label; closing connection")
+                        closeReason = REASON_OVERSIZED
+                        break
+                    }
+                    is BoundedLineResult.Ok -> {
+                        val line = res.line
+                        if (line.isBlank()) continue
+                        val msg = try {
+                            decodeMsg(line)
+                        } catch (e: Exception) {
+                            consecutiveMalformed++
+                            // Never log raw `line` so malformed Hello payloads cannot leak PINs to Logcat
+                            safeLogWarn("Malformed JSON frame ($consecutiveMalformed) on $label: ${e.javaClass.simpleName}")
+                            if (consecutiveMalformed >= MAX_CONSECUTIVE_MALFORMED) {
+                                closeReason = REASON_MALFORMED
+                                break
+                            }
+                            continue
+                        }
+                        consecutiveMalformed = 0
+                        touchSeen()
+                        // Auto-respond to Ping at transport level for low-latency keepalive
+                        if (msg is Msg.Ping) {
+                            send(Msg.Pong(msg.ts))
+                        }
+                        withContext(callbackDispatcher) { onMessage(msg) }
+                    }
+                }
+            }
+        } catch (_: SocketTimeoutException) {
+            if (closeReason.isEmpty()) closeReason = REASON_TIMEOUT
+            safeLogInfo("Link $label read timed out")
+        } catch (e: Exception) {
+            if (closeReason.isEmpty()) closeReason = REASON_IO
+            safeLogInfo("Link $label read ended: ${e.javaClass.simpleName}")
+        } finally {
+            close()
+            withContext(callbackDispatcher) { onClosed() }
+        }
+    }
+
+    suspend fun send(msg: Msg, ioDispatcher: CoroutineDispatcher = Dispatchers.IO) {
         if (isClosed) return
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             try {
+                val encoded = msg.encode()
+                val byteLen = encoded.toByteArray(Charsets.UTF_8).size
+                if (byteLen > MAX_LINE_BYTES) {
+                    safeLogWarn("Refusing to send oversized frame ($byteLen bytes) on $label")
+                    return@withContext
+                }
                 writeLock.withLock {
-                    writer.write(msg.encode())
+                    writer.write(encoded)
                     writer.write("\n")
                     writer.flush()
                 }
             } catch (e: Exception) {
-                Log.i(TAG, "Link $label write failed: ${e.message}")
+                if (closeReason.isEmpty()) closeReason = REASON_IO
+                safeLogInfo("Link $label write failed: ${e.javaClass.simpleName}")
                 close()
             }
         }
     }
 
-    fun close() {
+    fun close(reason: String = "") {
+        if (reason.isNotEmpty() && closeReason.isEmpty()) {
+            closeReason = reason
+        }
         if (closed.compareAndSet(false, true)) {
             try { closeable.close() } catch (_: Exception) {}
         }
     }
 
-    companion object { private const val TAG = "LuduLink" }
+    private fun safeLogWarn(message: String) {
+        try { Log.w(TAG, message) } catch (_: Throwable) {}
+    }
+
+    private fun safeLogInfo(message: String) {
+        try { Log.i(TAG, message) } catch (_: Throwable) {}
+    }
+
+    companion object {
+        private const val TAG = "LuduLink"
+        const val MAX_LINE_BYTES = 16 * 1024
+        const val MAX_CONSECUTIVE_MALFORMED = 3
+        const val SOCKET_READ_TIMEOUT_MS = 28_000
+        const val REASON_EOF = "eof"
+        const val REASON_OVERSIZED = "oversized"
+        const val REASON_MALFORMED = "malformed"
+        const val REASON_TIMEOUT = "timeout"
+        const val REASON_IO = "io"
+    }
 }
 
 /** Server side of a transport: produces a [Link] for every phone that connects. */

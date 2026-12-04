@@ -107,6 +107,33 @@
     <string name="disconnected">Disconnected from host</string>
     <string name="bt_unavailable">Bluetooth is not available on this device</string>
     <string name="permission_needed">Bluetooth permission is required</string>
+    <string name="room_pin_label">Room PIN</string>
+    <string name="room_pin_share_hint">Share this 4-digit PIN with friends to join</string>
+    <string name="enter_pin_label">4-digit Room PIN</string>
+    <string name="pin_required_hint">Enter the host\'s 4-digit Room PIN to connect</string>
+    <string name="connected_players_title">Connected Players</string>
+    <string name="kick_player">Kick</string>
+    <string name="player_kicked">%1$s was removed from the room</string>
+    <string name="kicked_by_host">You were removed from the room by the host</string>
+    <string name="reject_bad_pin">Incorrect Room PIN! Enter the 4-digit PIN shown on the host\'s screen</string>
+    <string name="reject_reconnect_failed">Could not reconnect — session expired or match unavailable</string>
+    <string name="reject_game_ended">This match has already ended</string>
+    <string name="connection_timeout">Connection timed out (no response)</string>
+    <string name="disconnected_can_reconnect">Disconnected — you can reconnect to the match</string>
+    <string name="player_disconnected_temp">%1$s disconnected (can reconnect)</string>
+    <string name="player_reconnected">%1$s reconnected to the match!</string>
+    <string name="reconnect_banner_title">Reconnect to Active Match</string>
+    <string name="reconnect_banner_desc">Rejoin your seat in the match hosted at %1$s</string>
+    <string name="reconnect_btn">Reconnect</string>
+    <string name="status_online">Online</string>
+    <string name="status_offline_reconnectable">Offline (waiting)</string>
+    <string name="bt_location_off_warning">On Android 6–11, Location Services (GPS) must be turned ON to discover nearby Bluetooth devices. Enable Location and tap Scan again.</string>
+    <string name="open_location_settings">Open Location Settings</string>
+    <string name="bt_perm_android12_needed">Nearby Devices (Bluetooth) permission is required for Bluetooth multiplayer</string>
+    <string name="bt_perm_location_needed">Location permission is required on this Android version to scan Bluetooth devices</string>
+    <string name="bt_turned_off_hint">Bluetooth is turned off — please enable Bluetooth to play</string>
+    <string name="bt_scan_failed">Could not start Bluetooth scan — check Bluetooth and Location settings</string>
+    <string name="bt_scanning">Scanning for nearby Bluetooth devices…</string>
 
     <!-- Game Arena -->
     <string name="turn_of">%1$s\'s turn</string>
@@ -140,6 +167,10 @@
     <string name="home">Back to Home</string>
     <string name="leave_title">Leave Match?</string>
     <string name="leave_msg">Local games are saved automatically so you can resume later; multiplayer connections will close.</string>
+    <string name="leave_lobby_host_title">Close Host Lobby?</string>
+    <string name="leave_lobby_host_msg">Leaving now will stop the game server and disconnect any connected players.</string>
+    <string name="leave_lobby_client_title">Leave Lobby?</string>
+    <string name="leave_lobby_client_msg">You will disconnect from the host\'s multiplayer lobby.</string>
     <string name="leave">Leave</string>
     <string name="cancel">Stay</string>
 

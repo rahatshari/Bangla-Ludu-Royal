@@ -4,7 +4,10 @@ import android.app.Activity
 import android.bluetooth.BluetoothAdapter
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color as AndroidColor
 import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -13,6 +16,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,7 +31,9 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +45,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.os.LocaleListCompat
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.ludu.game.net.Bt
 import com.ludu.game.ui.GameScreen
 import com.ludu.game.ui.GameViewModel
@@ -42,6 +58,7 @@ import com.ludu.game.ui.LeaveDialog
 import com.ludu.game.ui.LobbyScreen
 import com.ludu.game.ui.LocalBoardPalette
 import com.ludu.game.ui.LudoTheme
+import com.ludu.game.ui.Mode
 import com.ludu.game.ui.RulesScreen
 import com.ludu.game.ui.Screen
 import com.ludu.game.ui.SettingsScreen
@@ -58,6 +75,48 @@ class MainActivity : AppCompatActivity() {
         setContent {
             LudoTheme(skin = vm.boardSkin) {
                 val palette = LocalBoardPalette.current
+                val lifecycleOwner = LocalLifecycleOwner.current
+
+                // BUG-07 Fix: Dynamically synchronize status & navigation bar icon contrast for Light vs Dark skins
+                SideEffect {
+                    val barStyle = if (palette.isDark) {
+                        SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                    }
+                    enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+                    WindowCompat.getInsetsController(window, window.decorView).apply {
+                        isAppearanceLightStatusBars = !palette.isDark
+                        isAppearanceLightNavigationBars = !palette.isDark
+                    }
+                }
+
+                // Lifecycle observer for Turn Timer pause/resume when backgrounding/foregrounding the app
+                DisposableEffect(lifecycleOwner) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        when (event) {
+                            Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> vm.onAppForegroundChanged(true)
+                            Lifecycle.Event.ON_STOP -> vm.onAppForegroundChanged(false)
+                            else -> {}
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                }
+
+                // BUG-09 Fix: Keep screen awake during Lobby and active Game; clear on Home/Settings/Stats or disposal
+                val keepAwake = vm.shouldKeepScreenOn
+                DisposableEffect(keepAwake) {
+                    if (keepAwake) {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    } else {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    }
+                    onDispose {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    }
+                }
+
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -86,7 +145,7 @@ private fun App(vm: GameViewModel) {
         if (adapter?.isEnabled == true || result.resultCode != Activity.RESULT_CANCELED) {
             action?.invoke()
         } else {
-            vm.status = Status(R.string.permission_needed)
+            vm.status = Status(R.string.bt_turned_off_hint)
         }
     }
     fun continueBt() {
@@ -101,13 +160,20 @@ private fun App(vm: GameViewModel) {
         }
     }
     val btPerms = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
-        if (res.values.all { it }) continueBt() else { pendingBt = null; vm.status = Status(R.string.permission_needed) }
+        if (res.values.all { it }) {
+            continueBt()
+        } else {
+            pendingBt = null
+            vm.status = Status(
+                if (Bt.requiresLocationToggleForScan()) R.string.bt_perm_location_needed else R.string.bt_perm_android12_needed,
+            )
+        }
     }
     fun withBluetooth(discoverable: Boolean, action: () -> Unit) {
         if (Bt.adapter(context) == null) { vm.status = Status(R.string.bt_unavailable); return }
         pendingBt = action
         wantDiscoverable = discoverable
-        val missing = Bt.requiredPermissions().filter {
+        val missing = Bt.requiredPermissions(forHosting = discoverable).filter {
             ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
         }
         if (missing.isEmpty()) continueBt() else btPerms.launch(missing.toTypedArray())
@@ -123,43 +189,73 @@ private fun App(vm: GameViewModel) {
         }
     }
 
+    // BUG-08 Fix: Confirm before leaving an active Game OR a Wi-Fi/Bluetooth Multiplayer Lobby
     BackHandler(enabled = vm.screen != Screen.HOME) {
-        when (vm.screen) {
-            Screen.GAME -> showLeave = true
-            Screen.RULES -> vm.closeRules()
+        when {
+            vm.screen == Screen.RULES -> vm.closeRules()
+            vm.shouldConfirmLeave -> showLeave = true
             else -> vm.goHome()
         }
     }
 
     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-        when (vm.screen) {
-            Screen.HOME -> HomeScreen(
-                vm = vm,
-                onHostWifi = { vm.startHosting(TransportKind.WIFI) },
-                onHostBt = { withBluetooth(discoverable = true) { vm.startHosting(TransportKind.BLUETOOTH) } },
-                onJoinWifi = { vm.openJoin(TransportKind.WIFI) },
-                onJoinBt = { withBluetooth(discoverable = false) { vm.openJoin(TransportKind.BLUETOOTH); vm.startBtScan() } },
-            )
-            Screen.LOBBY -> LobbyScreen(vm)
-            Screen.JOIN -> JoinScreen(vm, onScanBt = { withBluetooth(discoverable = false) { vm.startBtScan() } })
-            Screen.GAME -> GameScreen(vm, onLeaveRequest = { showLeave = true })
-            Screen.RULES -> RulesScreen(vm)
-            Screen.STATS -> StatsScreen(vm)
-            Screen.SETTINGS -> SettingsScreen(
-                vm,
-                currentLanguage = AppCompatDelegate.getApplicationLocales().toLanguageTags(),
-                onLanguage = { tag ->
-                    AppCompatDelegate.setApplicationLocales(
-                        if (tag.isEmpty()) LocaleListCompat.getEmptyLocaleList() else LocaleListCompat.forLanguageTags(tag),
-                    )
-                },
-            )
+        // Smooth screen transition micro-interaction (Phase 2 Pillar 4)
+        AnimatedContent(
+            targetState = vm.screen,
+            transitionSpec = {
+                (fadeIn(tween(210, easing = FastOutSlowInEasing)) +
+                    scaleIn(initialScale = 0.98f, animationSpec = tween(210, easing = FastOutSlowInEasing)))
+                    .togetherWith(fadeOut(tween(150)))
+            },
+            label = "screenTransition",
+            modifier = Modifier.fillMaxSize(),
+        ) { targetScreen ->
+            when (targetScreen) {
+                Screen.HOME -> HomeScreen(
+                    vm = vm,
+                    onHostWifi = { vm.startHosting(TransportKind.WIFI) },
+                    onHostBt = { withBluetooth(discoverable = true) { vm.startHosting(TransportKind.BLUETOOTH) } },
+                    onJoinWifi = { vm.openJoin(TransportKind.WIFI) },
+                    onJoinBt = { withBluetooth(discoverable = false) { vm.openJoin(TransportKind.BLUETOOTH); vm.startBtScan() } },
+                )
+                Screen.LOBBY -> LobbyScreen(
+                    vm = vm,
+                    onBackRequest = {
+                        if (vm.shouldConfirmLeave) showLeave = true else vm.goHome()
+                    },
+                )
+                Screen.JOIN -> JoinScreen(vm, onScanBt = { withBluetooth(discoverable = false) { vm.startBtScan() } })
+                Screen.GAME -> GameScreen(vm, onLeaveRequest = { showLeave = true })
+                Screen.RULES -> RulesScreen(vm)
+                Screen.STATS -> StatsScreen(vm)
+                Screen.SETTINGS -> SettingsScreen(
+                    vm,
+                    currentLanguage = AppCompatDelegate.getApplicationLocales().toLanguageTags(),
+                    onLanguage = { tag ->
+                        AppCompatDelegate.setApplicationLocales(
+                            if (tag.isEmpty()) LocaleListCompat.getEmptyLocaleList() else LocaleListCompat.forLanguageTags(tag),
+                        )
+                    },
+                )
+            }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))
     }
 
     if (showLeave) {
+        val titleRes = when {
+            vm.screen == Screen.LOBBY && vm.mode == Mode.HOST -> R.string.leave_lobby_host_title
+            vm.screen == Screen.LOBBY && vm.mode == Mode.CLIENT -> R.string.leave_lobby_client_title
+            else -> R.string.leave_title
+        }
+        val msgRes = when {
+            vm.screen == Screen.LOBBY && vm.mode == Mode.HOST -> R.string.leave_lobby_host_msg
+            vm.screen == Screen.LOBBY && vm.mode == Mode.CLIENT -> R.string.leave_lobby_client_msg
+            else -> R.string.leave_msg
+        }
         LeaveDialog(
+            titleRes = titleRes,
+            msgRes = msgRes,
             onConfirm = { showLeave = false; vm.goHome() },
             onDismiss = { showLeave = false },
         )

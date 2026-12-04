@@ -13,7 +13,7 @@ interface RuleHook {
     val nameBn: String get() = id
     val nameEn: String get() = id
 
-    /** Return false to forbid [roller] from moving [token] of [owner] from [from] to [to]. */
+    /** Return false to forbid [roller] from moving [token] of [owner] from [from] to [to] using [dice]. */
     fun allowMove(
         engine: GameEngine,
         state: GameState,
@@ -22,6 +22,7 @@ interface RuleHook {
         token: Int,
         from: Int,
         to: Int,
+        dice: Int,
     ): Boolean = true
 
     /** Called after a roll has been applied. May modify the state. */
@@ -56,23 +57,17 @@ object RegionalRules {
             token: Int,
             from: Int,
             to: Int,
+            dice: Int,
         ): Boolean {
             if (from == Board.YARD) return true
-            val dice = state.dice
             if (dice !in engine.rules.releaseValues) return true
             val owners = engine.controllableOwners(state, roller)
             val anyOnTrack = owners.any { o -> state.players[o].tokens.any { it in 0..Board.LAST_TRACK } }
             if (anyOnTrack) return true
-            // Check whether any yard token can come out without invoking this hook recursively.
+            // Check whether any yard token can legally come out without invoking this hook recursively.
             val canReleaseAny = owners.any { o ->
                 val p = state.players[o]
-                p.tokens.any { pos ->
-                    pos == Board.YARD && (!engine.rules.blockadeEnabled ||
-                        !state.players.indices.any { q ->
-                            !engine.areTeammates(state, o, q) &&
-                                engine.sideTokensAt(state, q, Board.absolute(p.color, 0)!!) >= 2
-                        })
-                }
+                p.tokens.any { pos -> pos == Board.YARD } && engine.canReleaseFromYard(state, o)
             }
             return !canReleaseAny
         }
@@ -185,13 +180,14 @@ object RegionalRules {
             token: Int,
             from: Int,
             to: Int,
+            dice: Int,
         ): Boolean {
             if (!engine.rules.teamPlay || owner == roller) return true
             val ownHasHome = state.players[roller].tokens.any { it == Board.FINISH }
             if (ownHasHome) return true
             // Still allow moving partner if roller has no legal move of their own on this roll
             val rollerHasOwnMove = state.players[roller].tokens.indices.any { t ->
-                engine.target(state, roller, t, state.dice, roller) != null
+                engine.target(state, roller, t, dice, roller) != null
             }
             return !rollerHasOwnMove
         }

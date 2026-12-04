@@ -72,6 +72,19 @@ class GameEngine(
     fun sideCaptures(state: GameState, owner: Int): Int =
         state.players.indices.filter { areTeammates(state, owner, it) }.sumOf { state.players[it].captures }
 
+    /**
+     * Whether [owner] is allowed to bring a token out of [Board.YARD] onto their start square (`0`).
+     * When start squares are safe ([isSafe]), opponent tokens resting on [owner]'s start square
+     * share the sanctuary peacefully and cannot deadlock [owner] inside their yard.
+     */
+    fun canReleaseFromYard(state: GameState, owner: Int): Boolean {
+        val startAbs = Board.absolute(state.players[owner].color, 0)!!
+        if (rules.blockadeEnabled && !isSafe(startAbs) && opponentBlockAt(state, owner, startAbs)) {
+            return false
+        }
+        return true
+    }
+
     /** Destination of [token] of [owner] with [dice] when rolled by [roller], or null if illegal. */
     fun target(state: GameState, owner: Int, token: Int, dice: Int, roller: Int = state.current): Int? {
         val p = state.players[owner]
@@ -81,8 +94,8 @@ class GameEngine(
         val to: Int
         if (from == Board.YARD) {
             if (dice !in rules.releaseValues) return null
+            if (!canReleaseFromYard(state, owner)) return null
             to = 0
-            if (rules.blockadeEnabled && opponentBlockAt(state, owner, Board.absolute(p.color, 0)!!)) return null
         } else {
             var t = from + dice
             if (t > Board.FINISH) {
@@ -99,7 +112,7 @@ class GameEngine(
             }
             to = t
         }
-        if (hooks.any { !it.allowMove(this, state, roller, owner, token, from, to) }) return null
+        if (hooks.any { !it.allowMove(this, state, roller, owner, token, from, to, dice) }) return null
         return to
     }
 

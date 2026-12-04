@@ -1,9 +1,9 @@
 package com.ludu.game.ui
 
 import android.app.Application
+import android.os.SystemClock
 import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -19,6 +19,7 @@ import com.ludu.game.data.Prefs
 import com.ludu.game.data.SavedLocalMatch
 import com.ludu.game.engine.Ai
 import com.ludu.game.engine.AiDifficulty
+import com.ludu.game.engine.Board
 import com.ludu.game.engine.EventType
 import com.ludu.game.engine.GameEngine
 import com.ludu.game.engine.GameState
@@ -28,11 +29,14 @@ import com.ludu.game.engine.PlayerColor
 import com.ludu.game.engine.RulePreset
 import com.ludu.game.engine.RuleSet
 import com.ludu.game.net.Bt
+import com.ludu.game.net.HostSessionRegistry
 import com.ludu.game.net.HostTransport
 import com.ludu.game.net.Lan
 import com.ludu.game.net.Link
 import com.ludu.game.net.Msg
-import com.ludu.game.net.PROTOCOL_VERSION
+import com.ludu.game.net.ProtocolValidator
+import com.ludu.game.net.RejectReason
+import com.ludu.game.net.RoomSecurity
 import com.ludu.game.net.Seat
 import com.ludu.game.net.SeatType
 import kotlinx.coroutines.Dispatchers
@@ -48,6 +52,21 @@ enum class TransportKind { WIFI, BLUETOOTH }
 
 data class Status(@StringRes val res: Int, val arg: String = "")
 
+data class ReconnectTarget(
+    val host: String,
+    val port: Int,
+    val pin: String,
+    val reconnectToken: String,
+)
+
+data class ConnectedClientUi(
+    val clientId: String,
+    val name: String,
+    val avatar: String,
+    val color: PlayerColor,
+    val connected: Boolean,
+)
+
 data class ChatBubble(
     val color: PlayerColor,
     val senderName: String,
@@ -57,11 +76,171 @@ data class ChatBubble(
 )
 
 /**
+ * Immutable snapshot driving Compose-side smooth [androidx.compose.animation.core.Animatable]
+ * progress and 1-Hz integer second countdown without 100ms ViewModel polling (Phase 2 Pillar 2).
+ */
+data class TurnTimerState(
+    val active: Boolean = false,
+    val totalMs: Long = 0L,
+    val remainingAtStartMs: Long = 0L,
+    val turnVersion: Int = -1,
+    val paused: Boolean = false,
+    val epoch: Int = 0,
+) {
+    val initialFraction: Float
+        get() = if (!active || totalMs <= 0L) 0f else (remainingAtStartMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
+}
+
+/**
+ * Pure, deterministic turn timer state machine supporting Start, Turn Change, Pause, Resume,
+ * Screen Navigation, and Game Over without main-thread polling loops.
+ */
+internal class TurnTimerController {
+    var state: TurnTimerState = TurnTimerState()
+        private set
+
+    private var anchorTimeMs: Long = 0L
+
+    fun startTurn(limitSeconds: Int, turnVersion: Int, paused: Boolean, nowMs: Long): TurnTimerState {
+        if (limitSeconds <= 0) {
+            state = TurnTimerState(active = false, epoch = state.epoch + 1)
+            return state
+        }
+        val total = limitSeconds * 1000L
+        anchorTimeMs = nowMs
+        state = TurnTimerState(
+            active = true,
+            totalMs = total,
+            remainingAtStartMs = total,
+            turnVersion = turnVersion,
+            paused = paused,
+            epoch = state.epoch + 1,
+        )
+        return state
+    }
+
+    fun currentRemainingMs(nowMs: Long): Long {
+        val s = state
+        if (!s.active) return 0L
+        if (s.paused) return s.remainingAtStartMs
+        val elapsed = (nowMs - anchorTimeMs).coerceAtLeast(0L)
+        return (s.remainingAtStartMs - elapsed).coerceIn(0L, s.totalMs)
+    }
+
+    fun pause(nowMs: Long): TurnTimerState {
+        val s = state
+        if (!s.active || s.paused) return s
+        val rem = currentRemainingMs(nowMs)
+        state = s.copy(remainingAtStartMs = rem, paused = true, epoch = s.epoch + 1)
+        return state
+    }
+
+    fun resume(nowMs: Long): TurnTimerState {
+        val s = state
+        if (!s.active || !s.paused) return s
+        anchorTimeMs = nowMs
+        state = s.copy(paused = false, epoch = s.epoch + 1)
+        return state
+    }
+
+    fun stop(): TurnTimerState {
+        if (!state.active) return state
+        state = TurnTimerState(active = false, epoch = state.epoch + 1)
+        return state
+    }
+}
+
+/**
+ * Pure, deterministic statistics calculator for the primary profile seat (fixes BUG-02).
+ */
+internal object MatchStatsCalculator {
+    fun resolvePrimaryProfileIndex(
+        mode: Mode,
+        myClientId: String,
+        playerName: String,
+        seats: List<Seat>,
+    ): Int? = when (mode) {
+        Mode.CLIENT -> seats.indexOfFirst { it.type == SeatType.REMOTE && it.owner == myClientId }.takeIf { it >= 0 }
+        Mode.LOCAL, Mode.HOST -> {
+            seats.indexOfFirst { it.type == SeatType.LOCAL && it.isProfile }.takeIf { it >= 0 }
+                ?: seats.indexOfFirst { it.type == SeatType.LOCAL && it.name == playerName }.takeIf { it >= 0 }
+                ?: seats.indexOfFirst { it.type == SeatType.LOCAL }.takeIf { it >= 0 }
+        }
+    }
+
+    fun computeUpdatedStats(
+        current: PlayerStats,
+        state: GameState,
+        rules: RuleSet,
+        seats: List<Seat>,
+        mode: Mode,
+        myClientId: String,
+        playerName: String,
+    ): PlayerStats? {
+        val primaryIdx = resolvePrimaryProfileIndex(mode, myClientId, playerName, seats) ?: return null
+        if (primaryIdx !in state.players.indices) return null
+
+        val won = if (rules.teamPlay) {
+            val winningTeamId = state.ranking.firstOrNull()?.let { state.players.getOrNull(it)?.color?.teamId }
+            winningTeamId != null && winningTeamId == state.players[primaryIdx].color.teamId
+        } else {
+            state.ranking.firstOrNull() == primaryIdx
+        }
+
+        val myCaptures = state.players[primaryIdx].captures
+        val mySixes = state.players[primaryIdx].sixes
+        val newStreak = if (won) current.currentStreak + 1 else 0
+        val gainedXp = (if (won) 60 else 25) + myCaptures * 8 + mySixes * 3
+
+        return current.copy(
+            gamesPlayed = current.gamesPlayed + 1,
+            wins = current.wins + if (won) 1 else 0,
+            teamWins = current.teamWins + if (won && rules.teamPlay) 1 else 0,
+            totalCaptures = current.totalCaptures + myCaptures,
+            totalSixes = current.totalSixes + mySixes,
+            currentStreak = newStreak,
+            bestStreak = maxOf(current.bestStreak, newStreak),
+            xp = current.xp + gainedXp,
+        )
+    }
+}
+
+/**
+ * Strict single-step undo manager for local human moves (fixes BUG-04).
+ */
+internal class UndoController {
+    private data class Snapshot(val stateBeforeMove: GameState, val postMoveVersion: Int)
+
+    private var snapshot: Snapshot? = null
+
+    fun recordHumanMove(before: GameState, after: GameState) {
+        if (before.phase != Phase.MOVE || after.phase == Phase.OVER) {
+            snapshot = null
+            return
+        }
+        snapshot = Snapshot(stateBeforeMove = before, postMoveVersion = after.version)
+    }
+
+    fun clear() {
+        snapshot = null
+    }
+
+    fun canUndo(mode: Mode, currentGame: GameState?): Boolean {
+        if (mode != Mode.LOCAL || currentGame == null || currentGame.phase == Phase.OVER) return false
+        val snap = snapshot ?: return false
+        return snap.postMoveVersion == currentGame.version
+    }
+
+    fun popUndo(mode: Mode, currentGame: GameState?): GameState? {
+        if (!canUndo(mode, currentGame)) return null
+        val restored = snapshot?.stateBeforeMove
+        snapshot = null
+        return restored
+    }
+}
+
+/**
  * Central controller for all modern & regional Ludo game modes.
- *
- *  - LOCAL : everything on this phone (pass & play + computer players + save/resume + undo)
- *  - HOST  : this phone runs the game and other phones connect to it (WiFi/hotspot or Bluetooth)
- *  - CLIENT: this phone is connected to a host and sends roll / move / live chat requests
  */
 class GameViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = Prefs(app)
@@ -96,13 +275,24 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     var stats by mutableStateOf(prefs.stats); private set
     var savedMatch by mutableStateOf(prefs.savedMatch); private set
 
-    // Turn timer state
-    var turnTimeLeftFrac by mutableFloatStateOf(1f); private set
-    var turnSecondsLeft by mutableIntStateOf(0); private set
+    // Event-driven zero-polling Turn Timer state (Phase 2 Pillar 2)
+    private val timerController = TurnTimerController()
+    var turnTimer by mutableStateOf(TurnTimerState()); private set
+    private var appInForeground = true
 
-    // Undo stack (for local human moves)
-    private val undoStack = ArrayDeque<GameState>()
-    var canUndo by mutableStateOf(false); private set
+    // Strict single-move Undo controller (BUG-04)
+    private val undoController = UndoController()
+    val canUndo: Boolean get() = undoController.canUndo(mode, game)
+
+    /** Keep device screen awake while waiting in any Lobby or playing an active Game (BUG-09). */
+    val shouldKeepScreenOn: Boolean
+        get() = screen == Screen.LOBBY ||
+            screen == Screen.GAME ||
+            (screen == Screen.RULES && (screenBeforeRules == Screen.LOBBY || screenBeforeRules == Screen.GAME))
+
+    /** Require confirmation before leaving an active Game or a Multiplayer (Host/Client) Lobby (BUG-08). */
+    val shouldConfirmLeave: Boolean
+        get() = screen == Screen.GAME || (screen == Screen.LOBBY && (mode == Mode.HOST || mode == Mode.CLIENT))
 
     // Live floating emoji / quick-chat bubbles per player corner
     val chatBubbles = mutableStateMapOf<PlayerColor, ChatBubble>()
@@ -111,37 +301,97 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     val foundLan = mutableStateListOf<Lan.FoundHost>()
     val foundBt = mutableStateListOf<Bt.Device>()
 
+    // Phase 3 Multiplayer Security, Session Control & Diagnostics
+    var roomPin by mutableStateOf(""); private set
+    var joinPin by mutableStateOf(""); private set
+    var reconnectTarget by mutableStateOf<ReconnectTarget?>(null); private set
+    var connectedPlayers by mutableStateOf<List<ConnectedClientUi>>(emptyList()); private set
+    var btLocationOffWarning by mutableStateOf(false); private set
+    var btScanning by mutableStateOf(false); private set
+
     private var engine = GameEngine(rules)
     var myClientId by mutableStateOf(HOST_ID); private set
+    private var sessionRegistry = HostSessionRegistry()
     private var hostTransport: HostTransport? = null
     private var acceptJob: Job? = null
+    private var keepaliveJob: Job? = null
     private val links = mutableListOf<Link>()
     private var clientLink: Link? = null
+    private var pendingClientEndpoint: Pair<String, Int>? = null
+    private var hostSentBye = false
+    private var clientRejectedOrKicked = false
     private var autoJob: Job? = null
     private var timerJob: Job? = null
-    private var clientCounter = 0
+    private var sfxJob: Job? = null
     private var lanDiscovery: Lan.Discovery? = null
     private var btScanner: Bt.Scanner? = null
     private var matchStatsRecorded = false
 
     private fun str(@StringRes id: Int) = getApplication<Application>().getString(id)
-
+    private fun nowElapsedMs(): Long = SystemClock.elapsedRealtime()
     private fun defaultSeats() = PlayerColor.entries.map { Seat(it) }
 
-    // =================================================================== navigation
+    // =================================================================== navigation & lifecycle
 
-    fun openRules() { screenBeforeRules = screen; screen = Screen.RULES }
-    fun closeRules() { screen = screenBeforeRules }
-    fun openSettings() { screen = Screen.SETTINGS }
-    fun openStats() { screen = Screen.STATS }
-    fun goHome() { leave() }
+    fun openRules() {
+        screenBeforeRules = screen
+        screen = Screen.RULES
+        syncTimerPauseState()
+    }
+
+    fun closeRules() {
+        screen = screenBeforeRules
+        syncTimerPauseState()
+    }
+
+    fun openSettings() {
+        screen = Screen.SETTINGS
+        syncTimerPauseState()
+    }
+
+    fun openStats() {
+        screen = Screen.STATS
+        syncTimerPauseState()
+    }
+
+    fun goHome() { leave(preserveReconnect = screen == Screen.JOIN) }
+
+    fun dismissReconnectTarget() {
+        reconnectTarget = null
+    }
+
+    fun updateJoinPin(raw: String) {
+        joinPin = raw.filter { it in '0'..'9' }.take(4)
+    }
+
+    fun refreshBtEnvironmentState() {
+        btLocationOffWarning = Bt.requiresLocationToggleForScan() && !Bt.isLocationServicesEnabled(getApplication())
+    }
+
+    fun onAppForegroundChanged(inForeground: Boolean) {
+        if (appInForeground == inForeground) return
+        appInForeground = inForeground
+        if (inForeground && screen == Screen.JOIN && transportKind == TransportKind.BLUETOOTH) {
+            refreshBtEnvironmentState()
+        }
+        syncTimerPauseState()
+    }
 
     fun openJoin(kind: TransportKind) {
-        leave()
+        leave(preserveReconnect = true)
         transportKind = kind
         foundLan.clear(); foundBt.clear()
+        btScanning = false
+        if (kind == TransportKind.BLUETOOTH) {
+            refreshBtEnvironmentState()
+            foundBt.addAll(Bt.pairedDevices(getApplication()))
+        } else {
+            btLocationOffWarning = false
+            reconnectTarget?.let { target ->
+                if (joinPin.isEmpty()) joinPin = target.pin
+            }
+        }
         screen = Screen.JOIN
-        if (kind == TransportKind.BLUETOOTH) foundBt.addAll(Bt.pairedDevices(getApplication()))
     }
 
     // =================================================================== profile & settings
@@ -149,11 +399,13 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     fun updatePlayerName(name: String) {
         playerName = name
         prefs.playerName = name
+        seats = seats.map { if (it.isProfile && it.type == SeatType.LOCAL) it.copy(name = name.ifBlank { str(R.string.default_player_name) }) else it }
     }
 
     fun updatePlayerAvatar(avatar: String) {
         playerAvatar = avatar
         prefs.playerAvatar = avatar
+        seats = seats.map { if (it.isProfile && it.type == SeatType.LOCAL) it.copy(avatar = avatar) else it }
     }
 
     fun updateAutoMove(v: Boolean) { autoMove = v; prefs.autoMove = v }
@@ -162,6 +414,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         soundEnabled = v
         prefs.soundEnabled = v
         sfx.soundEnabled = v
+        if (!v) sfxJob?.cancel()
     }
 
     fun toggleSoundQuick() = updateSound(!soundEnabled)
@@ -215,7 +468,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun aiSeat(color: PlayerColor, index: Int): Seat {
         val aiAvatars = listOf("🤖", "🦁", "🐯", "🦅")
-        return Seat(color, str(R.string.computer), SeatType.AI, HOST_ID, avatar = aiAvatars[index % aiAvatars.size])
+        return Seat(color, str(R.string.computer), SeatType.AI, HOST_ID, avatar = aiAvatars[index % aiAvatars.size], isProfile = false)
     }
 
     fun startBanglaTeam() {
@@ -257,14 +510,14 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         mode = Mode.LOCAL
         seats = if (rules.teamPlay) {
             listOf(
-                Seat(PlayerColor.RED, playerName, SeatType.LOCAL, HOST_ID, playerAvatar),
+                Seat(PlayerColor.RED, playerName, SeatType.LOCAL, HOST_ID, playerAvatar, isProfile = true),
                 aiSeat(PlayerColor.GREEN, 1),
                 aiSeat(PlayerColor.YELLOW, 2),
                 aiSeat(PlayerColor.BLUE, 3),
             )
         } else {
             listOf(
-                Seat(PlayerColor.RED, playerName, SeatType.LOCAL, HOST_ID, playerAvatar),
+                Seat(PlayerColor.RED, playerName, SeatType.LOCAL, HOST_ID, playerAvatar, isProfile = true),
                 Seat(PlayerColor.GREEN),
                 aiSeat(PlayerColor.YELLOW, 2),
                 Seat(PlayerColor.BLUE),
@@ -282,8 +535,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         gameSeats = saved.seats
         game = saved.state
         matchStatsRecorded = saved.state.phase == Phase.OVER
-        undoStack.clear()
-        canUndo = false
+        undoController.clear()
         screen = Screen.GAME
         startTurnTimer()
         runAutomation()
@@ -305,12 +557,16 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         if (s.type == SeatType.REMOTE) return
         val localAvatars = listOf(playerAvatar, "🌟", "🔥", "💎")
         val next = when (s.type) {
-            SeatType.EMPTY -> s.copy(
-                type = SeatType.LOCAL,
-                name = localSeatName(index),
-                owner = HOST_ID,
-                avatar = localAvatars[index % localAvatars.size],
-            )
+            SeatType.EMPTY -> {
+                val assignProfile = seats.noneIndexed { i, existing -> i != index && existing.type == SeatType.LOCAL && existing.isProfile }
+                s.copy(
+                    type = SeatType.LOCAL,
+                    name = if (assignProfile) playerName else localSeatName(index),
+                    owner = HOST_ID,
+                    avatar = if (assignProfile) playerAvatar else localAvatars[index % localAvatars.size],
+                    isProfile = assignProfile,
+                )
+            }
             SeatType.LOCAL -> aiSeat(s.color, index)
             else -> Seat(s.color)
         }
@@ -318,7 +574,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         if (mode == Mode.HOST) broadcastLobby()
     }
 
-    /** Selects a seat to swap or swaps two seats' occupants while preserving board colour order. */
+    /** Selects a seat to swap or swaps two seats' occupants (preserving [Seat.isProfile]) while keeping board colour order. */
     fun onSwapSeatClicked(index: Int) {
         if (mode == Mode.CLIENT) return
         val first = swapSelection
@@ -334,7 +590,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 it[index] = a.copy(color = b.color)
             }
             swapSelection = null
-            if (mode == Mode.HOST) broadcastLobby()
+            if (mode == Mode.HOST) {
+                sessionRegistry.syncLobbySeatColors(seats)
+                refreshConnectedPlayers()
+                broadcastLobby()
+            }
         }
     }
 
@@ -360,8 +620,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         gameSeats = active
         game = state
         matchStatsRecorded = false
-        undoStack.clear()
-        canUndo = false
+        undoController.clear()
         chatBubbles.clear()
         screen = Screen.GAME
         persistLocalMatchIfNeeded(state)
@@ -372,7 +631,19 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     fun rematch() {
         if (mode == Mode.CLIENT) return
-        seats = PlayerColor.entries.map { c -> gameSeats.firstOrNull { it.color == c } ?: Seat(c) }
+        seats = PlayerColor.entries.mapIndexed { idx, c ->
+            val prev = gameSeats.firstOrNull { it.color == c } ?: return@mapIndexed Seat(c)
+            if (mode == Mode.HOST && prev.owner.startsWith("c")) {
+                val sess = sessionRegistry.sessionFor(prev.owner)
+                if (sess != null && sess.connected && !sess.kicked) {
+                    Seat(c, sess.name, SeatType.REMOTE, sess.clientId, sess.avatar, isProfile = false)
+                } else {
+                    aiSeat(c, idx)
+                }
+            } else {
+                prev
+            }
+        }
         startGame()
     }
 
@@ -401,12 +672,12 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun undoLastMove() {
-        if (mode != Mode.LOCAL || undoStack.isEmpty()) return
+        val restored = undoController.popUndo(mode, game) ?: return
         autoJob?.cancel()
-        val prev = undoStack.removeLast()
-        canUndo = undoStack.isNotEmpty()
-        game = prev
-        persistLocalMatchIfNeeded(prev)
+        timerJob?.cancel()
+        sfxJob?.cancel()
+        game = restored
+        persistLocalMatchIfNeeded(restored)
         startTurnTimer()
     }
 
@@ -415,6 +686,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     fun myActiveSeat(): Seat? {
         val g = game
         if (g != null && canControl(g.current)) return gameSeats.getOrNull(g.current)
+        val profileIdx = MatchStatsCalculator.resolvePrimaryProfileIndex(mode, myClientId, playerName, gameSeats)
+        if (profileIdx != null) return gameSeats.getOrNull(profileIdx)
         return gameSeats.firstOrNull {
             when (mode) {
                 Mode.LOCAL, Mode.HOST -> it.type == SeatType.LOCAL
@@ -459,18 +732,20 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     private fun applyRoll() {
         val g = game ?: return
         if (g.phase != Phase.ROLL) return
+        undoController.clear()
         setState(engine.roll(g, engine.rollDice()))
     }
 
     private fun applyMove(choice: MoveChoice, byHuman: Boolean = false) {
         val g = game ?: return
         if (g.phase != Phase.MOVE || choice !in g.movable) return
+        val next = engine.move(g, choice)
         if (byHuman && mode == Mode.LOCAL && g.movable.size > 1) {
-            if (undoStack.size >= 5) undoStack.removeFirst()
-            undoStack.addLast(g)
-            canUndo = true
+            undoController.recordHumanMove(before = g, after = next)
+        } else {
+            undoController.clear()
         }
-        setState(engine.move(g, choice))
+        setState(next)
     }
 
     private fun setState(s: GameState) {
@@ -479,11 +754,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         game = s
         if (s.version != prevVersion) {
             playEventFeedback(s, rolledNow = s.rollId != prevRollId)
-            maybeTriggerAiReaction(s)
         }
         persistLocalMatchIfNeeded(s)
         if (s.phase == Phase.OVER && !matchStatsRecorded) {
             matchStatsRecorded = true
+            undoController.clear()
             recordMatchStats(s)
         }
         if (mode == Mode.HOST) broadcast(Msg.State(gameSeats, s))
@@ -492,18 +767,60 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun playEventFeedback(s: GameState, rolledNow: Boolean) {
-        when (s.lastEvent.type) {
-            EventType.GAME_OVER -> sfx.playWinFanfare()
-            EventType.CAPTURED -> sfx.playCapture()
-            EventType.REACHED_HOME, EventType.PLAYER_FINISHED -> sfx.playHomeReach()
-            EventType.RELEASED -> sfx.playRelease()
-            EventType.THREE_SIXES -> sfx.playThreeSixes()
+        sfxJob?.cancel()
+        val ev = s.lastEvent
+        when (ev.type) {
+            EventType.ROLLED -> if (rolledNow) sfx.playDiceRoll()
             EventType.NO_MOVE -> {
                 if (rolledNow) sfx.playDiceRoll()
-                sfx.playNoMove()
+                sfxJob = viewModelScope.launch {
+                    delay(170L)
+                    sfx.playNoMove()
+                }
             }
-            EventType.MOVED -> sfx.playMove()
-            EventType.ROLLED -> if (rolledNow) sfx.playDiceRoll()
+            EventType.THREE_SIXES -> {
+                if (rolledNow) sfx.playDiceRoll()
+                sfxJob = viewModelScope.launch {
+                    delay(170L)
+                    sfx.playThreeSixes()
+                }
+            }
+            EventType.RELEASED,
+            EventType.MOVED,
+            EventType.CAPTURED,
+            EventType.REACHED_HOME,
+            EventType.PLAYER_FINISHED,
+            EventType.GAME_OVER,
+            -> {
+                val steps = hopStepsFor(ev)
+                sfxJob = viewModelScope.launch {
+                    if (ev.fromPos == Board.YARD) {
+                        sfx.playRelease()
+                        if (steps > 0) delay(steps * HOP_MS_PER_STEP)
+                    } else if (steps > 0) {
+                        for (step in 0 until steps) {
+                            sfx.playStepHop(step)
+                            delay(HOP_MS_PER_STEP)
+                        }
+                    } else {
+                        sfx.playMove()
+                    }
+                    val hadCapture = ev.capturedTokens.isNotEmpty() || ev.type == EventType.CAPTURED
+                    when {
+                        ev.type == EventType.GAME_OVER -> {
+                            if (hadCapture) sfx.playCapture()
+                            sfx.playWinFanfare()
+                        }
+                        hadCapture -> {
+                            sfx.playCapture()
+                            maybeTriggerAiReaction(s)
+                        }
+                        ev.type == EventType.REACHED_HOME || ev.type == EventType.PLAYER_FINISHED -> {
+                            sfx.playHomeReach()
+                        }
+                    }
+                }
+            }
             EventType.NONE -> {}
         }
     }
@@ -511,7 +828,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     private fun maybeTriggerAiReaction(s: GameState) {
         if (mode != Mode.LOCAL) return
         val ev = s.lastEvent
-        if (ev.type == EventType.CAPTURED && ev.player >= 0) {
+        if ((ev.type == EventType.CAPTURED || ev.capturedTokens.isNotEmpty()) && ev.player >= 0) {
             val actorSeat = gameSeats.getOrNull(ev.player)
             val victimSeat = gameSeats.getOrNull(ev.victim)
             if (actorSeat?.type == SeatType.AI) {
@@ -535,76 +852,106 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun recordMatchStats(s: GameState) {
-        val myIndices = gameSeats.indices.filter { canControl(it) }
-        if (myIndices.isEmpty()) return
-        val primaryIdx = myIndices.first()
-        val won = if (rules.teamPlay) {
-            s.ranking.take(2).any { it in myIndices || s.players[it].color.teamId == s.players[primaryIdx].color.teamId }
-        } else {
-            s.ranking.firstOrNull() in myIndices
-        }
-        val myCaptures = myIndices.sumOf { s.players[it].captures }
-        val mySixes = myIndices.sumOf { s.players[it].sixes }
-        val cur = stats
-        val newStreak = if (won) cur.currentStreak + 1 else 0
-        val gainedXp = (if (won) 60 else 25) + myCaptures * 8 + mySixes * 3
-        val updated = cur.copy(
-            gamesPlayed = cur.gamesPlayed + 1,
-            wins = cur.wins + if (won) 1 else 0,
-            teamWins = cur.teamWins + if (won && rules.teamPlay) 1 else 0,
-            totalCaptures = cur.totalCaptures + myCaptures,
-            totalSixes = cur.totalSixes + mySixes,
-            currentStreak = newStreak,
-            bestStreak = maxOf(cur.bestStreak, newStreak),
-            xp = cur.xp + gainedXp,
-        )
+        val updated = MatchStatsCalculator.computeUpdatedStats(
+            current = stats,
+            state = s,
+            rules = rules,
+            seats = gameSeats,
+            mode = mode,
+            myClientId = myClientId,
+            playerName = playerName,
+        ) ?: return
         stats = updated
         prefs.stats = updated
     }
 
-    // =================================================================== turn timer & automation
+    // =================================================================== Zero-Polling Turn Timer & Automation
+
+    private fun shouldPauseTimerNow(): Boolean =
+        mode == Mode.LOCAL && (!appInForeground || screen != Screen.GAME)
 
     private fun startTurnTimer() {
         timerJob?.cancel()
         val limitSec = rules.turnTimerSeconds
         val s = game
         if (limitSec <= 0 || s == null || s.phase == Phase.OVER) {
-            turnTimeLeftFrac = 1f
-            turnSecondsLeft = 0
+            turnTimer = timerController.stop()
             return
         }
-        val trackedVersion = s.version
-        val totalMs = limitSec * 1000L
-        turnSecondsLeft = limitSec
-        turnTimeLeftFrac = 1f
-        timerJob = viewModelScope.launch {
-            val start = System.currentTimeMillis()
-            var lastWholeSec = limitSec
-            while (isActive) {
-                val elapsed = System.currentTimeMillis() - start
-                val remMs = (totalMs - elapsed).coerceAtLeast(0L)
-                turnTimeLeftFrac = (remMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
-                val wholeSec = ((remMs + 999L) / 1000L).toInt()
-                if (wholeSec != lastWholeSec) {
-                    lastWholeSec = wholeSec
-                    turnSecondsLeft = wholeSec
-                    if (wholeSec in 1..4 && isMyTurn) sfx.playTimerTick()
-                }
-                if (remMs <= 0L) break
-                delay(100L)
-            }
-            if (mode != Mode.CLIENT && game?.version == trackedVersion) {
-                val cur = game ?: return@launch
-                if (cur.phase == Phase.ROLL) applyRoll()
-                else if (cur.phase == Phase.MOVE && cur.movable.isNotEmpty()) {
-                    applyMove(Ai.chooseMove(engine, cur, aiDifficulty))
-                }
+        val shouldPause = shouldPauseTimerNow()
+        turnTimer = timerController.startTurn(
+            limitSeconds = limitSec,
+            turnVersion = s.version,
+            paused = shouldPause,
+            nowMs = nowElapsedMs(),
+        )
+        if (!shouldPause) {
+            scheduleTimerCompletion(trackedVersion = s.version, remainingMs = turnTimer.remainingAtStartMs)
+        }
+    }
+
+    private fun syncTimerPauseState() {
+        val s = game
+        if (s == null || s.phase == Phase.OVER || !timerController.state.active) return
+        if (shouldPauseTimerNow()) {
+            timerJob?.cancel()
+            turnTimer = timerController.pause(nowElapsedMs())
+        } else if (timerController.state.paused) {
+            turnTimer = timerController.resume(nowElapsedMs())
+            if (turnTimer.remainingAtStartMs <= 0L) {
+                triggerTimeoutAction(s.version)
+            } else {
+                scheduleTimerCompletion(trackedVersion = s.version, remainingMs = turnTimer.remainingAtStartMs)
             }
         }
     }
 
+    /**
+     * Event-driven sleep schedule without 100ms UI state polling:
+     * sleeps directly until the final 4 whole-second audio ticks, then triggers timeout once.
+     */
+    private fun scheduleTimerCompletion(trackedVersion: Int, remainingMs: Long) {
+        timerJob?.cancel()
+        if (remainingMs <= 0L) {
+            triggerTimeoutAction(trackedVersion)
+            return
+        }
+        timerJob = viewModelScope.launch {
+            var rem = remainingMs
+            // Sleep smoothly until the 4-second warning window (zero Main Thread wakeups before 4s!)
+            if (rem > 4000L) {
+                val preWarningWait = rem - 4000L
+                delay(preWarningWait)
+                rem = 4000L
+            }
+            // Final 4 integer-second audio warning ticks (max 4 wakeups total, zero state mutations!)
+            for (sec in 4 downTo 1) {
+                val thresholdMs = (sec - 1) * 1000L
+                if (rem > thresholdMs) {
+                    if (game?.version != trackedVersion) return@launch
+                    if (isMyTurn) sfx.playTimerTick()
+                    val stepWait = rem - thresholdMs
+                    delay(stepWait)
+                    rem = thresholdMs
+                }
+            }
+            if (rem > 0L) delay(rem)
+            triggerTimeoutAction(trackedVersion)
+        }
+    }
+
+    private fun triggerTimeoutAction(trackedVersion: Int) {
+        if (mode == Mode.CLIENT || game?.version != trackedVersion) return
+        val cur = game ?: return
+        if (cur.phase == Phase.ROLL) {
+            applyRoll()
+        } else if (cur.phase == Phase.MOVE && cur.movable.isNotEmpty()) {
+            applyMove(Ai.chooseMove(engine, cur, aiDifficulty))
+        }
+    }
+
     /** Plays computer turns and auto-moves only when all movable options are identical (same player & position). */
-    private fun runAutomation() {
+    private fun runAutomation(disconnectGraceMs: Long = 0L) {
         autoJob?.cancel()
         if (mode == Mode.CLIENT) return
         val s = game ?: return
@@ -612,10 +959,17 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         val seat = gameSeats.getOrNull(s.current) ?: return
         val version = s.version
         val justRolled = s.phase == Phase.MOVE
+        val prevAnimMs = hopStepsFor(s.lastEvent) * HOP_MS_PER_STEP +
+            captureReturnMsFor(s.lastEvent.capturedTokens.size)
+        val rollWaitMs = maxOf(ROLL_DELAY, prevAnimMs + 360L)
+
         if (seat.type == SeatType.AI) {
+            val baseDelay = if (justRolled) MOVE_DELAY else rollWaitMs
+            val waitMs = maxOf(baseDelay, disconnectGraceMs)
             autoJob = viewModelScope.launch {
-                delay(if (justRolled) MOVE_DELAY else ROLL_DELAY)
+                delay(waitMs)
                 if (game?.version != version) return@launch
+                if (gameSeats.getOrNull(s.current)?.type != SeatType.AI) return@launch
                 if (s.phase == Phase.ROLL) applyRoll() else applyMove(Ai.chooseMove(engine, s, aiDifficulty))
             }
         } else if (s.phase == Phase.MOVE && autoMove) {
@@ -631,21 +985,43 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // =================================================================== hosting
+    // =================================================================== hosting, player control & keepalive
+
+    private fun isInActiveMultiplayerGame(): Boolean =
+        game != null && (screen == Screen.GAME || (screen == Screen.RULES && screenBeforeRules == Screen.GAME))
+
+    private fun refreshConnectedPlayers() {
+        connectedPlayers = sessionRegistry.activeRemoteSessions().map {
+            ConnectedClientUi(
+                clientId = it.clientId,
+                name = it.name,
+                avatar = it.avatar,
+                color = it.color,
+                connected = it.connected,
+            )
+        }
+        connectedCount = links.count { !it.isClosed && it.clientId.isNotEmpty() }
+    }
 
     fun startHosting(kind: TransportKind) {
-        leave()
+        leave(preserveReconnect = false)
         mode = Mode.HOST
         transportKind = kind
         myClientId = HOST_ID
+        roomPin = if (kind == TransportKind.WIFI) RoomSecurity.generatePin() else ""
+        sessionRegistry = HostSessionRegistry(roomPin = roomPin)
+        connectedPlayers = emptyList()
         seats = listOf(
-            Seat(PlayerColor.RED, playerName, SeatType.LOCAL, HOST_ID, playerAvatar),
+            Seat(PlayerColor.RED, playerName, SeatType.LOCAL, HOST_ID, playerAvatar, isProfile = true),
             Seat(PlayerColor.GREEN),
             Seat(PlayerColor.YELLOW),
             Seat(PlayerColor.BLUE),
         )
         screen = Screen.LOBBY
         hostInfo = ""
+        if (kind == TransportKind.WIFI) {
+            startKeepaliveLoop()
+        }
         acceptJob = viewModelScope.launch {
             val transport = try {
                 withContext(Dispatchers.IO) {
@@ -656,81 +1032,247 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 }
             } catch (e: Exception) {
                 status = Status(R.string.host_failed, e.message ?: "")
-                screen = Screen.HOME
+                leave(preserveReconnect = false)
                 return@launch
             }
             hostTransport = transport
             hostInfo = transport.info
             while (isActive) {
-                val link = try { transport.accept() } catch (e: Exception) { break }
+                val link = try { transport.accept() } catch (_: Exception) { break }
                 links += link
-                connectedCount = links.size
                 link.startReading(viewModelScope, { onHostMessage(link, it) }, { onLinkClosed(link) })
             }
         }
     }
 
-    private suspend fun onHostMessage(link: Link, msg: Msg) {
-        when (msg) {
-            is Msg.Hello -> {
-                if (msg.version != PROTOCOL_VERSION) { reject(link, REJECT_VERSION); return }
-                if (game != null && screen == Screen.GAME) { reject(link, REJECT_STARTED); return }
-                val idx = seats.indexOfFirst { it.type == SeatType.EMPTY }
-                if (idx < 0) { reject(link, REJECT_FULL); return }
-                link.clientId = "c${++clientCounter}"
-                seats = seats.toMutableList().also {
-                    it[idx] = Seat(
-                        color = it[idx].color,
-                        name = msg.name.take(16).ifBlank { "?" },
-                        type = SeatType.REMOTE,
-                        owner = link.clientId,
-                        avatar = msg.avatar.ifBlank { "🎲" },
-                    )
+    /** Host-only player kick control (Phase 3 Section 6). Preserves active seats & teams mid-game. */
+    fun kickPlayer(clientId: String) {
+        if (mode != Mode.HOST || clientId.isEmpty()) return
+        val session = sessionRegistry.sessionFor(clientId) ?: return
+        val kickedName = session.name
+        val inGame = isInActiveMultiplayerGame()
+        val updated = sessionRegistry.kickClient(
+            clientId = clientId,
+            inActiveGame = inGame,
+            aiSuffix = str(R.string.computer),
+            lobbySeats = seats,
+            gameSeats = gameSeats,
+        ) ?: return
+
+        val matchingLinks = links.filter { it.clientId == clientId }
+        matchingLinks.forEach {
+            it.clientId = ""
+            links.remove(it)
+        }
+        seats = updated.first
+        if (inGame) {
+            gameSeats = updated.second
+        }
+        refreshConnectedPlayers()
+        status = Status(R.string.player_kicked, kickedName)
+
+        viewModelScope.launch {
+            matchingLinks.forEach {
+                it.send(Msg.Kicked(RejectReason.KICKED))
+                it.close("kicked")
+            }
+        }
+
+        val curGame = game
+        if (inGame && curGame != null) {
+            broadcast(Msg.State(gameSeats, curGame))
+            runAutomation()
+        } else {
+            broadcastLobby()
+        }
+    }
+
+    /**
+     * Balanced LAN Ping/Pong keepalive & dead-peer watchdog (Phase 3 Section 7).
+     * Respects foreground (10s ping / 28s timeout) vs background (20s ping / 45s timeout) cadence.
+     */
+    private fun startKeepaliveLoop() {
+        keepaliveJob?.cancel()
+        keepaliveJob = viewModelScope.launch {
+            while (isActive && mode != Mode.LOCAL && transportKind == TransportKind.WIFI) {
+                val intervalMs = if (appInForeground) KEEPALIVE_FG_INTERVAL_MS else KEEPALIVE_BG_INTERVAL_MS
+                delay(intervalMs)
+                if (!isActive || mode == Mode.LOCAL || transportKind != TransportKind.WIFI) break
+
+                val now = System.currentTimeMillis()
+                val timeoutMs = if (appInForeground) KEEPALIVE_FG_TIMEOUT_MS else KEEPALIVE_BG_TIMEOUT_MS
+
+                if (mode == Mode.HOST) {
+                    val snapshot = links.toList()
+                    for (l in snapshot) {
+                        if (l.isClosed) continue
+                        if (now - l.lastSeenMs > timeoutMs) {
+                            l.close(Link.REASON_TIMEOUT)
+                        } else if (l.clientId.isNotEmpty()) {
+                            l.send(Msg.Ping(now))
+                        }
+                    }
+                } else if (mode == Mode.CLIENT) {
+                    val l = clientLink ?: continue
+                    if (l.isClosed) continue
+                    if (now - l.lastSeenMs > timeoutMs) {
+                        l.close(Link.REASON_TIMEOUT)
+                    } else {
+                        l.send(Msg.Ping(now))
+                    }
                 }
-                link.send(Msg.Welcome(link.clientId))
-                status = Status(R.string.player_joined, msg.name)
-                broadcastLobby()
+            }
+        }
+    }
+
+    private suspend fun onHostMessage(link: Link, msg: Msg) {
+        if (!ProtocolValidator.isAllowedFromClient(msg)) {
+            link.close("unexpected_msg")
+            return
+        }
+        when (msg) {
+            is Msg.Ping, is Msg.Pong -> {
+                // Handled at transport level in Link (lastSeenMs updated & Pong sent)
+            }
+            is Msg.Hello -> {
+                if (link.clientId.isNotEmpty()) return
+                val inGame = isInActiveMultiplayerGame()
+                val outcome = sessionRegistry.handleHello(
+                    msg = msg,
+                    inActiveGame = inGame,
+                    gamePhase = game?.phase,
+                    lobbySeats = seats,
+                    gameSeats = gameSeats,
+                )
+                when (outcome) {
+                    is HostSessionRegistry.HelloOutcome.Rejected -> reject(link, outcome.reason)
+                    is HostSessionRegistry.HelloOutcome.JoinedLobby -> {
+                        closeStaleLinksForClient(outcome.session.clientId, keep = link)
+                        link.clientId = outcome.session.clientId
+                        seats = outcome.updatedLobbySeats
+                        refreshConnectedPlayers()
+                        link.send(
+                            Msg.Welcome(
+                                clientId = outcome.session.clientId,
+                                reconnectToken = outcome.session.reconnectToken,
+                                reconnected = false,
+                            ),
+                        )
+                        status = Status(R.string.player_joined, outcome.session.name)
+                        broadcastLobby()
+                    }
+                    is HostSessionRegistry.HelloOutcome.ReconnectedGame -> {
+                        closeStaleLinksForClient(outcome.session.clientId, keep = link)
+                        if (game?.current == outcome.seatIndex) {
+                            autoJob?.cancel()
+                        }
+                        link.clientId = outcome.session.clientId
+                        seats = outcome.updatedLobbySeats
+                        gameSeats = outcome.updatedGameSeats
+                        refreshConnectedPlayers()
+                        link.send(
+                            Msg.Welcome(
+                                clientId = outcome.session.clientId,
+                                reconnectToken = outcome.session.reconnectToken,
+                                reconnected = true,
+                            ),
+                        )
+                        val curGame = game
+                        if (curGame != null) {
+                            link.send(Msg.Start(seats = gameSeats, rules = rules, state = curGame))
+                            val others = links.filter { it !== link && !it.isClosed && it.clientId.isNotEmpty() }
+                            val stateMsg = Msg.State(gameSeats, curGame)
+                            others.forEach { it.send(stateMsg) }
+                        }
+                        status = Status(R.string.player_reconnected, outcome.session.name)
+                    }
+                }
             }
             is Msg.Roll -> {
+                val cid = link.clientId
+                if (cid.isEmpty()) { link.close("unauthenticated"); return }
                 val g = game ?: return
-                if (g.phase == Phase.ROLL && gameSeats[g.current].ownedBy(link.clientId)) applyRoll()
-            }
-            is Msg.Move -> {
-                val g = game ?: return
-                if (g.phase == Phase.MOVE && gameSeats[g.current].ownedBy(link.clientId)) applyMove(msg.choice)
-            }
-            is Msg.Chat -> {
-                val ownedSeat = gameSeats.firstOrNull { it.ownedBy(link.clientId) } ?: seats.firstOrNull { it.ownedBy(link.clientId) }
-                if (ownedSeat != null) {
-                    val verified = msg.copy(senderColor = ownedSeat.color, senderName = ownedSeat.name)
-                    showChatBubble(verified)
-                    broadcast(verified)
+                if (g.phase == Phase.ROLL && gameSeats.getOrNull(g.current)?.ownedBy(cid) == true) {
+                    applyRoll()
                 }
             }
-            is Msg.Bye -> link.close()
+            is Msg.Move -> {
+                val cid = link.clientId
+                if (cid.isEmpty()) { link.close("unauthenticated"); return }
+                val g = game ?: return
+                if (!ProtocolValidator.isValidMoveChoice(msg.choice, g.players.size)) {
+                    link.close("invalid_move")
+                    return
+                }
+                if (g.phase == Phase.MOVE && gameSeats.getOrNull(g.current)?.ownedBy(cid) == true && msg.choice in g.movable) {
+                    applyMove(msg.choice)
+                }
+            }
+            is Msg.Chat -> {
+                val cid = link.clientId
+                if (cid.isEmpty()) { link.close("unauthenticated"); return }
+                val ownedSeat = gameSeats.firstOrNull { it.ownedBy(cid) } ?: seats.firstOrNull { it.ownedBy(cid) } ?: return
+                val sanitized = ProtocolValidator.sanitizeChat(msg, ownedSeat)
+                if (sanitized.emoji.isNotEmpty() || sanitized.text.isNotEmpty()) {
+                    showChatBubble(sanitized)
+                    broadcast(sanitized)
+                }
+            }
+            is Msg.Bye -> link.close("bye")
             else -> {}
+        }
+    }
+
+    private fun closeStaleLinksForClient(clientId: String, keep: Link) {
+        val stale = links.filter { it !== keep && it.clientId == clientId }
+        stale.forEach {
+            it.clientId = ""
+            links.remove(it)
+            it.close("replaced")
         }
     }
 
     private suspend fun reject(link: Link, reason: String) {
         link.send(Msg.Reject(reason))
-        link.close()
+        link.close("rejected")
     }
 
     private fun onLinkClosed(link: Link) {
         links.remove(link)
-        connectedCount = links.size
-        if (mode != Mode.HOST || link.clientId.isEmpty()) return
         val id = link.clientId
-        val left = seats.firstOrNull { it.ownedBy(id) } ?: gameSeats.firstOrNull { it.ownedBy(id) }
-        left?.let { status = Status(R.string.player_left, it.name) }
-        seats = seats.map { if (it.ownedBy(id)) Seat(it.color) else it }
-        if (game != null && screen == Screen.GAME) {
-            gameSeats = gameSeats.map {
-                if (it.ownedBy(id)) it.copy(type = SeatType.AI, owner = HOST_ID, name = "${it.name} (${str(R.string.computer)})", avatar = "🤖") else it
+        if (mode != Mode.HOST || id.isEmpty()) {
+            refreshConnectedPlayers()
+            return
+        }
+        val session = sessionRegistry.sessionFor(id)
+        if (session == null || session.kicked) {
+            refreshConnectedPlayers()
+            return
+        }
+        val inGame = isInActiveMultiplayerGame()
+        val (newLobby, newGameSeats) = sessionRegistry.onClientDisconnected(
+            clientId = id,
+            inActiveGame = inGame,
+            aiSuffix = str(R.string.computer),
+            lobbySeats = seats,
+            gameSeats = gameSeats,
+        )
+        seats = newLobby
+        refreshConnectedPlayers()
+
+        if (inGame) {
+            gameSeats = newGameSeats
+            status = Status(
+                if (link.closeReason == Link.REASON_TIMEOUT) R.string.connection_timeout else R.string.player_disconnected_temp,
+                session.name,
+            )
+            val curGame = game
+            if (curGame != null) {
+                broadcast(Msg.State(gameSeats, curGame))
+                runAutomation(disconnectGraceMs = RECONNECT_AI_GRACE_MS)
             }
-            game?.let { setState(it) }
         } else {
+            status = Status(R.string.player_left, session.name)
             broadcastLobby()
         }
     }
@@ -740,43 +1282,140 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     private fun broadcastLobby() = broadcast(Msg.Lobby(seats, rules))
 
     private fun broadcast(msg: Msg) {
-        val targets = links.filter { it.clientId.isNotEmpty() }
+        val targets = links.filter { !it.isClosed && it.clientId.isNotEmpty() }
         viewModelScope.launch { targets.forEach { it.send(msg) } }
     }
 
-    // =================================================================== joining
+    // =================================================================== joining & mid-game reconnection
 
     fun startLanDiscovery() {
         if (lanDiscovery == null) {
-            lanDiscovery = Lan.Discovery(getApplication()) { found ->
-                viewModelScope.launch(Dispatchers.Main) {
-                    if (foundLan.none { it.host == found.host }) foundLan += found
-                }
-            }
+            lanDiscovery = Lan.Discovery(
+                context = getApplication(),
+                onFound = { found ->
+                    viewModelScope.launch(Dispatchers.Main) {
+                        val existingIdx = foundLan.indexOfFirst { it.host == found.host || it.serviceName == found.serviceName }
+                        if (existingIdx >= 0) {
+                            foundLan[existingIdx] = found
+                        } else {
+                            foundLan += found
+                        }
+                    }
+                },
+                onLost = { lostServiceName ->
+                    viewModelScope.launch(Dispatchers.Main) {
+                        foundLan.removeAll { it.serviceName == lostServiceName }
+                    }
+                },
+            )
         }
         lanDiscovery?.start()
     }
 
     fun startBtScan() {
+        refreshBtEnvironmentState()
         if (btScanner == null) {
-            btScanner = Bt.Scanner(getApplication()) { d ->
-                if (foundBt.none { it.address == d.address }) foundBt += d
-            }
+            btScanner = Bt.Scanner(
+                context = getApplication(),
+                onFound = { d ->
+                    viewModelScope.launch(Dispatchers.Main) {
+                        if (foundBt.none { it.address == d.address }) foundBt += d
+                    }
+                },
+                onScanFinished = {
+                    viewModelScope.launch(Dispatchers.Main) {
+                        btScanning = false
+                    }
+                },
+            )
         }
         foundBt.removeAll { !it.paired }
         Bt.pairedDevices(getApplication()).forEach { d -> if (foundBt.none { it.address == d.address }) foundBt += d }
-        btScanner?.start()
+        when (btScanner?.start()) {
+            Bt.ScanStatus.STARTED -> {
+                btLocationOffWarning = false
+                btScanning = true
+            }
+            Bt.ScanStatus.LOCATION_SERVICES_OFF -> {
+                btScanning = false
+                btLocationOffWarning = true
+                status = Status(R.string.bt_location_off_warning)
+            }
+            Bt.ScanStatus.BLUETOOTH_OFF -> {
+                btScanning = false
+                status = Status(R.string.bt_turned_off_hint)
+            }
+            Bt.ScanStatus.PERMISSION_MISSING -> {
+                btScanning = false
+                status = Status(
+                    if (Bt.requiresLocationToggleForScan()) R.string.bt_perm_location_needed else R.string.bt_perm_android12_needed,
+                )
+            }
+            Bt.ScanStatus.UNAVAILABLE -> {
+                btScanning = false
+                status = Status(R.string.bt_unavailable)
+            }
+            Bt.ScanStatus.START_FAILED, null -> {
+                btScanning = false
+                status = Status(R.string.bt_scan_failed)
+            }
+        }
     }
 
     fun hotspotGateway(): String? = Lan.gatewayAddress(getApplication())
 
-    fun joinLan(host: String, port: Int = Lan.PORT) = join { Lan.connect(host.trim(), port) }
+    fun joinLan(host: String, port: Int = Lan.PORT) {
+        val cleanHost = host.trim()
+        if (cleanHost.isEmpty()) return
+        val pinToUse = joinPin.trim()
+        if (!RoomSecurity.isWellFormedPin(pinToUse)) {
+            status = Status(R.string.pin_required_hint)
+            return
+        }
+        val matchingToken = reconnectTarget?.takeIf { it.host == cleanHost && it.port == port }?.reconnectToken.orEmpty()
+        pendingClientEndpoint = cleanHost to port
+        transportKind = TransportKind.WIFI
+        join(
+            pin = pinToUse,
+            reconnectToken = matchingToken,
+            connect = { Lan.connect(cleanHost, port) },
+        )
+    }
 
-    fun joinBt(address: String) = join { Bt.connect(getApplication(), address) }
+    fun reconnectToMatch() {
+        val target = reconnectTarget ?: return
+        transportKind = TransportKind.WIFI
+        joinPin = target.pin
+        pendingClientEndpoint = target.host to target.port
+        if (screen == Screen.HOME) {
+            screen = Screen.JOIN
+        }
+        join(
+            pin = target.pin,
+            reconnectToken = target.reconnectToken,
+            connect = { Lan.connect(target.host, target.port) },
+        )
+    }
 
-    private fun join(connect: suspend () -> Link) {
+    fun joinBt(address: String) {
+        pendingClientEndpoint = null
+        transportKind = TransportKind.BLUETOOTH
+        join(
+            pin = "",
+            reconnectToken = "",
+            connect = { Bt.connect(getApplication(), address) },
+        )
+    }
+
+    private fun join(
+        pin: String,
+        reconnectToken: String,
+        connect: suspend () -> Link,
+    ) {
         if (connecting) return
         connecting = true
+        hostSentBye = false
+        clientRejectedOrKicked = false
         stopDiscovery()
         viewModelScope.launch {
             val link = try {
@@ -784,34 +1423,94 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 connecting = false
                 status = Status(R.string.connect_failed, e.message ?: "")
+                if (screen == Screen.JOIN && transportKind == TransportKind.WIFI) startLanDiscovery()
                 return@launch
             }
-            connecting = false
             mode = Mode.CLIENT
             clientLink = link
             myClientId = ""
             seats = defaultSeats()
-            screen = Screen.LOBBY
+            if (transportKind == TransportKind.WIFI) {
+                startKeepaliveLoop()
+            }
             link.startReading(viewModelScope, { onClientMessage(it) }, { onClientClosed(link) })
-            link.send(Msg.Hello(name = playerName, avatar = playerAvatar))
+            link.send(
+                Msg.Hello(
+                    name = playerName,
+                    avatar = playerAvatar,
+                    pin = pin,
+                    reconnectToken = reconnectToken,
+                ),
+            )
         }
     }
 
     private fun onClientMessage(msg: Msg) {
+        if (!ProtocolValidator.isAllowedFromHost(msg)) {
+            clientLink?.close("unexpected_host_msg")
+            return
+        }
         when (msg) {
-            is Msg.Welcome -> myClientId = msg.clientId
-            is Msg.Lobby -> { seats = msg.seats; rules = msg.rules; if (screen == Screen.GAME) screen = Screen.LOBBY }
+            is Msg.Ping, is Msg.Pong -> {
+                // Handled at transport level in Link
+            }
+            is Msg.Welcome -> {
+                connecting = false
+                myClientId = msg.clientId
+                if (transportKind == TransportKind.WIFI && msg.reconnectToken.isNotEmpty()) {
+                    val ep = pendingClientEndpoint
+                    if (ep != null) {
+                        reconnectTarget = ReconnectTarget(
+                            host = ep.first,
+                            port = ep.second,
+                            pin = joinPin.ifEmpty { reconnectTarget?.pin.orEmpty() },
+                            reconnectToken = msg.reconnectToken,
+                        )
+                    }
+                }
+                if (msg.reconnected) {
+                    status = Status(R.string.player_reconnected, playerName)
+                } else if (screen == Screen.JOIN) {
+                    screen = Screen.LOBBY
+                }
+            }
+            is Msg.Lobby -> {
+                if (!ProtocolValidator.isValidLobbySeats(msg.seats) || !ProtocolValidator.isValidRuleSet(msg.rules)) {
+                    clientLink?.close("invalid_lobby")
+                    return
+                }
+                connecting = false
+                seats = msg.seats
+                rules = msg.rules
+                if (screen == Screen.JOIN || screen == Screen.GAME) screen = Screen.LOBBY
+            }
             is Msg.Start -> {
+                if (!ProtocolValidator.isValidActiveSeats(msg.seats) ||
+                    !ProtocolValidator.isValidRuleSet(msg.rules) ||
+                    !ProtocolValidator.isValidGameState(msg.state, msg.seats.size)
+                ) {
+                    clientLink?.close("invalid_start")
+                    return
+                }
+                connecting = false
                 rules = msg.rules
                 engine = GameEngine(msg.rules)
                 gameSeats = msg.seats
                 game = msg.state
-                matchStatsRecorded = false
+                matchStatsRecorded = msg.state.phase == Phase.OVER
+                if (msg.state.phase == Phase.OVER) reconnectTarget = null
+                undoController.clear()
                 chatBubbles.clear()
                 if (screen != Screen.RULES) screen = Screen.GAME else screenBeforeRules = Screen.GAME
                 startTurnTimer()
             }
             is Msg.State -> {
+                if (!ProtocolValidator.isValidActiveSeats(msg.seats) ||
+                    !ProtocolValidator.isValidGameState(msg.state, msg.seats.size)
+                ) {
+                    clientLink?.close("invalid_state")
+                    return
+                }
                 val prevRollId = game?.rollId ?: 0
                 val prevVer = game?.version ?: -1
                 gameSeats = msg.seats
@@ -819,21 +1518,55 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 if (msg.state.version != prevVer) {
                     playEventFeedback(msg.state, rolledNow = msg.state.rollId != prevRollId)
                 }
-                if (msg.state.phase == Phase.OVER && !matchStatsRecorded) {
-                    matchStatsRecorded = true
-                    recordMatchStats(msg.state)
+                if (msg.state.phase == Phase.OVER) {
+                    reconnectTarget = null
+                    if (!matchStatsRecorded) {
+                        matchStatsRecorded = true
+                        recordMatchStats(msg.state)
+                    }
                 }
                 startTurnTimer()
             }
-            is Msg.Chat -> showChatBubble(msg)
-            is Msg.Reject -> status = Status(
-                when (msg.reason) {
-                    REJECT_FULL -> R.string.reject_full
-                    REJECT_STARTED -> R.string.reject_started
-                    else -> R.string.reject_version
-                },
-            )
-            is Msg.Bye -> status = Status(R.string.host_left)
+            is Msg.Chat -> {
+                showChatBubble(
+                    msg.copy(
+                        senderName = msg.senderName.take(24),
+                        emoji = msg.emoji.take(12),
+                        text = msg.text.take(80),
+                    ),
+                )
+            }
+            is Msg.Kicked -> {
+                connecting = false
+                clientRejectedOrKicked = true
+                reconnectTarget = null
+                status = Status(R.string.kicked_by_host)
+                clientLink?.close("kicked")
+            }
+            is Msg.Reject -> {
+                connecting = false
+                clientRejectedOrKicked = true
+                if (msg.reason in setOf(RejectReason.KICKED, RejectReason.RECONNECT_FAILED, RejectReason.GAME_ENDED)) {
+                    reconnectTarget = null
+                }
+                status = Status(
+                    when (msg.reason) {
+                        RejectReason.FULL -> R.string.reject_full
+                        RejectReason.STARTED -> R.string.reject_started
+                        RejectReason.BAD_PIN -> R.string.reject_bad_pin
+                        RejectReason.KICKED -> R.string.kicked_by_host
+                        RejectReason.RECONNECT_FAILED -> R.string.reject_reconnect_failed
+                        RejectReason.GAME_ENDED -> R.string.reject_game_ended
+                        else -> R.string.reject_version
+                    },
+                )
+                clientLink?.close("rejected_${msg.reason}")
+            }
+            is Msg.Bye -> {
+                hostSentBye = true
+                reconnectTarget = null
+                status = Status(R.string.host_left)
+            }
             else -> {}
         }
     }
@@ -841,8 +1574,38 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     private fun onClientClosed(link: Link) {
         if (clientLink !== link) return
         clientLink = null
-        if (status == null) status = Status(R.string.disconnected)
-        leave()
+        val wasJoined = myClientId.isNotEmpty()
+        val canOfferWifiReconnect = wasJoined &&
+            transportKind == TransportKind.WIFI &&
+            reconnectTarget != null &&
+            !hostSentBye &&
+            !clientRejectedOrKicked
+
+        if (!wasJoined && clientRejectedOrKicked && screen == Screen.JOIN) {
+            // Stay on JoinScreen so user can correct PIN or pick another host immediately
+            keepaliveJob?.cancel()
+            connecting = false
+            mode = Mode.LOCAL
+            myClientId = HOST_ID
+            if (transportKind == TransportKind.WIFI) startLanDiscovery()
+            return
+        }
+
+        if (canOfferWifiReconnect) {
+            status = Status(
+                if (link.closeReason == Link.REASON_TIMEOUT) R.string.connection_timeout else R.string.disconnected_can_reconnect,
+            )
+            leave(preserveReconnect = true, targetScreen = Screen.JOIN)
+            transportKind = TransportKind.WIFI
+            startLanDiscovery()
+        } else {
+            if (status == null) {
+                status = Status(
+                    if (link.closeReason == Link.REASON_TIMEOUT) R.string.connection_timeout else R.string.disconnected,
+                )
+            }
+            leave(preserveReconnect = false)
+        }
     }
 
     private fun sendToHost(msg: Msg) {
@@ -853,20 +1616,22 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     fun stopDiscovery() {
         lanDiscovery?.stop()
         btScanner?.stop()
+        btScanning = false
     }
 
     // =================================================================== teardown
 
-    /** Leaves any game / lobby / connection and returns to the home screen. */
-    fun leave() {
+    fun leave(preserveReconnect: Boolean = false, targetScreen: Screen = Screen.HOME) {
         autoJob?.cancel()
         timerJob?.cancel()
+        turnTimer = timerController.stop()
+        sfxJob?.cancel()
         acceptJob?.cancel()
+        keepaliveJob?.cancel()
         chatExpiryJobs.values.forEach { it.cancel() }
         chatExpiryJobs.clear()
         chatBubbles.clear()
-        undoStack.clear()
-        canUndo = false
+        undoController.clear()
         stopDiscovery()
         swapSelection = null
         val toClose = links.toList() + listOfNotNull(clientLink)
@@ -876,31 +1641,45 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         hostTransport = null
         if (toClose.isNotEmpty()) {
             viewModelScope.launch {
-                toClose.forEach { it.send(Msg.Bye); it.close() }
+                toClose.forEach {
+                    if (!it.isClosed) {
+                        it.send(Msg.Bye)
+                        it.close("leave")
+                    }
+                }
             }
         }
+        sessionRegistry.clear()
+        connectedPlayers = emptyList()
         connectedCount = 0
         connecting = false
+        roomPin = ""
+        if (!preserveReconnect) {
+            reconnectTarget = null
+        }
         game = null
         gameSeats = emptyList()
         if (mode == Mode.CLIENT) rules = prefs.rules
         mode = Mode.LOCAL
         myClientId = HOST_ID
-        screen = Screen.HOME
+        screen = targetScreen
     }
 
     override fun onCleared() {
-        leave()
+        leave(preserveReconnect = false)
+        sfx.release()
         super.onCleared()
     }
 
     companion object {
         const val HOST_ID = "host"
-        private const val REJECT_FULL = "full"
-        private const val REJECT_STARTED = "started"
-        private const val REJECT_VERSION = "version"
-        private const val ROLL_DELAY = 750L
+        private const val ROLL_DELAY = 760L
         private const val MOVE_DELAY = 820L
+        private const val RECONNECT_AI_GRACE_MS = 3_500L
+        private const val KEEPALIVE_FG_INTERVAL_MS = 10_000L
+        private const val KEEPALIVE_BG_INTERVAL_MS = 20_000L
+        private const val KEEPALIVE_FG_TIMEOUT_MS = 28_000L
+        private const val KEEPALIVE_BG_TIMEOUT_MS = 45_000L
     }
 }
 
@@ -908,3 +1687,5 @@ private inline fun <T> List<T>.anyIndexed(predicate: (Int, T) -> Boolean): Boole
     forEachIndexed { i, t -> if (predicate(i, t)) return true }
     return false
 }
+
+private inline fun <T> List<T>.noneIndexed(predicate: (Int, T) -> Boolean): Boolean = !anyIndexed(predicate)

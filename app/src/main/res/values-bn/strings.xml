@@ -107,6 +107,33 @@
     <string name="disconnected">সংযোগ বিচ্ছিন্ন হয়েছে</string>
     <string name="bt_unavailable">এই ফোনে ব্লুটুথ নেই</string>
     <string name="permission_needed">ব্লুটুথ ব্যবহারের অনুমতি দরকার</string>
+    <string name="room_pin_label">রুম পিন</string>
+    <string name="room_pin_share_hint">যোগ দিতে বন্ধুদের এই ৪ সংখ্যার পিনটি দিন</string>
+    <string name="enter_pin_label">৪ সংখ্যার রুম পিন</string>
+    <string name="pin_required_hint">যুক্ত হতে হোস্টের ৪ সংখ্যার রুম পিন লিখুন</string>
+    <string name="connected_players_title">যুক্ত খেলোয়াড়দের তালিকা</string>
+    <string name="kick_player">বের করুন</string>
+    <string name="player_kicked">%1$s-কে রুম থেকে বের করা হয়েছে</string>
+    <string name="kicked_by_host">হোস্ট আপনাকে রুম থেকে বের করে দিয়েছে</string>
+    <string name="reject_bad_pin">ভুল রুম পিন! হোস্টের স্ক্রিনে থাকা ৪ সংখ্যার পিনটি দিন</string>
+    <string name="reject_reconnect_failed">পুনরায় যুক্ত হওয়া যায়নি — সেশনের মেয়াদ শেষ বা আসন খালি নেই</string>
+    <string name="reject_game_ended">এই ম্যাচটি ইতিমধ্যে সমাপ্ত হয়েছে</string>
+    <string name="connection_timeout">নেটওয়ার্ক সাড়া দিচ্ছে না (টাইমআউট)</string>
+    <string name="disconnected_can_reconnect">সংযোগ বিচ্ছিন্ন হয়েছে — পুনরায় খেলায় যুক্ত হতে পারেন</string>
+    <string name="player_disconnected_temp">%1$s বিচ্ছিন্ন হয়েছে (পুনরায় যুক্ত হতে পারবে)</string>
+    <string name="player_reconnected">%1$s পুনরায় খেলায় ফিরে এসেছে!</string>
+    <string name="reconnect_banner_title">চলমান ম্যাচে পুনরায় যুক্ত হন</string>
+    <string name="reconnect_banner_desc">হোস্ট (%1$s)-এর সাথে বিচ্ছিন্ন হওয়া ম্যাচে আপনার আসনে ফিরে যান</string>
+    <string name="reconnect_btn">পুনরায় যুক্ত হন</string>
+    <string name="status_online">যুক্ত</string>
+    <string name="status_offline_reconnectable">বিচ্ছিন্ন (অপেক্ষমাণ)</string>
+    <string name="bt_location_off_warning">Android 6–11 ফোনে কাছাকাছি ব্লুটুথ ডিভাইস খুঁজতে লোকেশন (GPS) চালু থাকা আবশ্যক। দয়া করে লোকেশন চালু করে আবার স্ক্যান চাপুন।</string>
+    <string name="open_location_settings">লোকেশন সেটিংস খুলুন</string>
+    <string name="bt_perm_android12_needed">ব্লুটুথ মাল্টিপ্লেয়ারের জন্য Nearby Devices (Bluetooth) অনুমতি প্রয়োজন</string>
+    <string name="bt_perm_location_needed">এই Android সংস্করণে ব্লুটুথ ডিভাইস স্ক্যান করতে লোকেশন অনুমতি প্রয়োজন</string>
+    <string name="bt_turned_off_hint">ব্লুটুথ বন্ধ আছে — মাল্টিপ্লেয়ার খেলতে ব্লুটুথ চালু করুন</string>
+    <string name="bt_scan_failed">ব্লুটুথ স্ক্যান শুরু করা যায়নি — ব্লুটুথ ও লোকেশন চালু আছে কি না দেখুন</string>
+    <string name="bt_scanning">কাছাকাছি ব্লুটুথ ডিভাইস খোঁজা হচ্ছে…</string>
 
     <!-- Game Arena -->
     <string name="turn_of">%1$s-এর পালা</string>
@@ -140,6 +167,10 @@
     <string name="home">হোমে ফিরুন</string>
     <string name="leave_title">খেলা ছেড়ে যাবেন?</string>
     <string name="leave_msg">লোকাল খেলা হলে হোম থেকে পরে আবার শুরু করতে পারবেন, তবে মাল্টিপ্লেয়ার সংযোগ বন্ধ হয়ে যাবে।</string>
+    <string name="leave_lobby_host_title">হোস্ট লবি বন্ধ করবেন?</string>
+    <string name="leave_lobby_host_msg">লবি ছেড়ে বের হলে গেম সার্ভার বন্ধ হয়ে যাবে এবং যুক্ত সব খেলোয়াড়ের সংযোগ বিচ্ছিন্ন হবে।</string>
+    <string name="leave_lobby_client_title">লবি ছেড়ে যাবেন?</string>
+    <string name="leave_lobby_client_msg">আপনি হোস্টের মাল্টিপ্লেয়ার লবি থেকে বিচ্ছিন্ন হয়ে যাবেন।</string>
     <string name="leave">বেরিয়ে যান</string>
     <string name="cancel">থাকুন</string>
 
