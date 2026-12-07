@@ -23,7 +23,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -40,7 +39,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -70,6 +68,12 @@ class MainActivity : AppCompatActivity() {
     private val vm: GameViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Ensure Bangla ("bn") is applied by default on fresh installs while respecting optional user choice
+        val desiredLang = com.ludu.game.data.Prefs(this).languageTag
+        val currentTags = AppCompatDelegate.getApplicationLocales().toLanguageTags()
+        if (desiredLang.isNotEmpty() && currentTags.isEmpty()) {
+            AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(desiredLang))
+        }
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
@@ -77,7 +81,7 @@ class MainActivity : AppCompatActivity() {
                 val palette = LocalBoardPalette.current
                 val lifecycleOwner = LocalLifecycleOwner.current
 
-                // BUG-07 Fix: Dynamically synchronize status & navigation bar icon contrast for Light vs Dark skins
+                // BUG-07 Fix: Dynamically synchronize status & navigation bar icon contrast
                 SideEffect {
                     val barStyle = if (palette.isDark) {
                         SystemBarStyle.dark(AndroidColor.TRANSPARENT)
@@ -117,11 +121,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(Brush.verticalGradient(listOf(palette.appBgTop, palette.appBgBottom))),
-                ) {
+                com.ludu.game.ui.RoyalTexturedBackground(Modifier.fillMaxSize()) {
                     App(vm)
                 }
             }
@@ -230,8 +230,9 @@ private fun App(vm: GameViewModel) {
                 Screen.STATS -> StatsScreen(vm)
                 Screen.SETTINGS -> SettingsScreen(
                     vm,
-                    currentLanguage = AppCompatDelegate.getApplicationLocales().toLanguageTags(),
+                    currentLanguage = AppCompatDelegate.getApplicationLocales().toLanguageTags().ifEmpty { "bn" },
                     onLanguage = { tag ->
+                        vm.updateLanguagePref(tag)
                         AppCompatDelegate.setApplicationLocales(
                             if (tag.isEmpty()) LocaleListCompat.getEmptyLocaleList() else LocaleListCompat.forLanguageTags(tag),
                         )

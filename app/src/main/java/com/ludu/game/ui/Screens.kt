@@ -1,11 +1,10 @@
 package com.ludu.game.ui
 
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -15,12 +14,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -35,53 +33,29 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import android.content.Intent
-import android.provider.Settings
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.automirrored.filled.Undo
-import androidx.compose.material.icons.automirrored.filled.VolumeOff
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Bluetooth
-import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.LocationOff
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.WifiTethering
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -94,13 +68,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -111,7 +84,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import androidx.core.os.ConfigurationCompat
 import com.ludu.game.R
 import com.ludu.game.data.BoardSkin
 import com.ludu.game.data.Prefs
@@ -128,173 +100,182 @@ import com.ludu.game.net.Seat
 import com.ludu.game.net.SeatType
 import kotlin.math.ceil
 
-// =================================================================== common components & micro-interactions
+// =================================================================== Shared 3D Royal Widgets & Scaffold
 
-@Composable
-private fun rememberPressScale(interactionSource: MutableInteractionSource, pressedScale: Float = 0.965f): Float {
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) pressedScale else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
-        label = "pressScale",
-    )
-    return scale
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ScreenScaffold(
     title: String,
     onBack: () -> Unit,
+    bottomNavTab: BottomNavTab? = null,
+    onBottomNav: ((BottomNavTab) -> Unit)? = null,
     actions: @Composable () -> Unit = {},
     content: @Composable () -> Unit,
 ) {
-    val palette = LocalBoardPalette.current
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-        TopAppBar(
-            title = { Text(title, fontWeight = FontWeight.Bold, color = palette.textPrimary) },
-            navigationIcon = {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), tint = palette.textPrimary)
+        // Gold-Trimmed 3D Royal Header Ribbon
+        Surface(
+            color = Color.Transparent,
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(8.dp, RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp))
+                .clip(RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp))
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color(0xFF16439C), Color(0xFF0C2766), Color(0xFF071845)),
+                    ),
+                )
+                .border(
+                    width = 1.6.dp,
+                    brush = Brush.horizontalGradient(listOf(LudoColors.GoldDeep, LudoColors.GoldLight, LudoColors.GoldDeep)),
+                    shape = RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp),
+                ),
+        ) {
+            Row(
+                Modifier
+                    .widthIn(max = 680.dp)
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Royal3DBackButton(onClick = onBack)
+                Spacer(Modifier.width(12.dp))
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    OutlinedGameText(
+                        text = title,
+                        fontSize = 19.sp,
+                        fillColor = Color(0xFFFFF59D),
+                        outlineColor = Color(0xFF06112B),
+                        outlineWidthPx = 6f,
+                        textAlign = TextAlign.Start,
+                        maxLines = 1,
+                    )
                 }
-            },
-            actions = { actions() },
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
-            modifier = Modifier.widthIn(max = 680.dp),
-        )
+                actions()
+            }
+        }
+
         Box(
-            Modifier.weight(1f).fillMaxWidth(),
+            Modifier
+                .weight(1f)
+                .fillMaxWidth(),
             contentAlignment = Alignment.TopCenter,
         ) {
             Box(Modifier.widthIn(max = 680.dp).fillMaxSize()) {
                 content()
             }
         }
-    }
-}
 
-@Composable
-private fun HeroModeCard(
-    title: String,
-    subtitle: String,
-    icon: ImageVector,
-    gradient: List<Color>,
-    badge: String? = null,
-    onClick: () -> Unit,
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val scale = rememberPressScale(interactionSource)
-    Card(
-        onClick = onClick,
-        interactionSource = interactionSource,
-        modifier = Modifier
-            .fillMaxWidth()
-            .graphicsLayer { scaleX = scale; scaleY = scale },
-        shape = RoundedCornerShape(20.dp),
-        elevation = CardDefaults.cardElevation(6.dp),
-    ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .background(Brush.horizontalGradient(gradient))
-                .padding(16.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color.White.copy(alpha = 0.20f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(icon, null, tint = Color.White, modifier = Modifier.size(28.dp))
-                }
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(title, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
-                        if (badge != null) {
-                            Box(
-                                Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(Color.White.copy(alpha = 0.24f))
-                                    .padding(horizontal = 8.dp, vertical = 2.dp),
-                            ) {
-                                Text(badge, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(2.dp))
-                    Text(subtitle, color = Color.White.copy(alpha = 0.90f), fontSize = 12.5.sp, lineHeight = 16.sp)
-                }
-            }
+        if (bottomNavTab != null && onBottomNav != null) {
+            Royal3DBottomNavBar(
+                activeTab = bottomNavTab,
+                statsLabel = stringResource(R.string.nav_stats),
+                rulesLabel = stringResource(R.string.nav_rules),
+                homeLabel = stringResource(R.string.nav_home),
+                quickLabel = stringResource(R.string.nav_quick),
+                settingsLabel = stringResource(R.string.nav_settings),
+                onSelect = onBottomNav,
+            )
         }
     }
 }
 
 @Composable
-private fun CompactActionTile(
-    title: String,
-    icon: ImageVector,
-    tint: Color,
-    modifier: Modifier = Modifier,
-    subtitle: String? = null,
-    onClick: () -> Unit,
-) {
-    val palette = LocalBoardPalette.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val scale = rememberPressScale(interactionSource)
-    Card(
-        onClick = onClick,
-        interactionSource = interactionSource,
-        modifier = modifier.graphicsLayer { scaleX = scale; scaleY = scale },
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = palette.cardBg),
-        border = BorderStroke(1.dp, palette.cardBorder),
-        elevation = CardDefaults.cardElevation(2.dp),
+private fun Royal3DBackButton(onClick: () -> Unit, size: Dp = 40.dp) {
+    val shape = RoundedCornerShape(12.dp)
+    Box(
+        Modifier
+            .size(size)
+            .shadow(4.dp, shape)
+            .clip(shape)
+            .background(Brush.verticalGradient(listOf(Color(0xFFFB7185), Color(0xFFE11D48), Color(0xFF9F1239))))
+            .border(1.8.dp, Color(0xFFFECDD3), shape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        Column(Modifier.padding(13.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(tint.copy(alpha = 0.14f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
-                }
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    title,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.5.sp,
-                    color = palette.textPrimary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    lineHeight = 17.sp,
-                )
-            }
-            if (subtitle != null) {
-                Spacer(Modifier.height(6.dp))
-                Text(subtitle, fontSize = 11.5.sp, color = palette.textSecondary, maxLines = 2, lineHeight = 15.sp)
-            }
-        }
+        Icon(
+            Icons.AutoMirrored.Filled.ArrowBack,
+            contentDescription = stringResource(R.string.back),
+            tint = Color.White,
+            modifier = Modifier.size(size * 0.56f),
+        )
     }
 }
+
+@Composable
+private fun Royal3DChip(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(14.dp)
+    val bg = if (selected) {
+        Brush.verticalGradient(listOf(Color(0xFFFFE066), Color(0xFFF59E0B)))
+    } else {
+        Brush.verticalGradient(listOf(Color(0xFF1E3A8A), Color(0xFF0F2359)))
+    }
+    val borderCol = if (selected) Color(0xFFFFFBEB) else Color(0xFF3B82F6).copy(alpha = 0.65f)
+    Box(
+        Modifier
+            .shadow(if (selected) 5.dp else 2.dp, shape)
+            .clip(shape)
+            .background(bg)
+            .border(1.5.dp, borderCol, shape)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 13.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        OutlinedGameText(
+            text = label,
+            fontSize = 12.5.sp,
+            fillColor = if (selected) Color(0xFFFFFBEB) else Color(0xFFE0F2FE),
+            outlineColor = if (selected) Color(0xFF78350F) else Color(0xFF06112B),
+            outlineWidthPx = 4f,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun royalTextFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = Color.White,
+    unfocusedTextColor = Color.White,
+    focusedContainerColor = Color(0xFF061336),
+    unfocusedContainerColor = Color(0xFF061336).copy(alpha = 0.85f),
+    focusedBorderColor = LudoColors.GoldLight,
+    unfocusedBorderColor = Color(0xFF3B82F6),
+    focusedLabelColor = LudoColors.GoldLight,
+    unfocusedLabelColor = Color(0xFFBAE6FD),
+    cursorColor = LudoColors.GoldLight,
+)
+
+@Composable
+private fun royalSwitchColors() = SwitchDefaults.colors(
+    checkedThumbColor = Color(0xFFFFFBEB),
+    checkedTrackColor = Color(0xFF16A34A),
+    checkedBorderColor = Color(0xFF86EFAC),
+    uncheckedThumbColor = Color(0xFFCBD5E1),
+    uncheckedTrackColor = Color(0xFF091945),
+    uncheckedBorderColor = Color(0xFF3B82F6),
+)
 
 @Composable
 private fun ColorDot(color: Color, size: Int = 20) {
     Box(
         Modifier
             .size(size.dp)
+            .shadow(2.dp, CircleShape)
             .clip(CircleShape)
-            .background(color)
-            .border(2.dp, Color.White, CircleShape),
+            .background(
+                Brush.radialGradient(
+                    listOf(Color.White.copy(alpha = 0.7f), color),
+                ),
+            )
+            .border(1.8.dp, Color.White, CircleShape),
     )
 }
 
-/** Compact dual-color badge illustrating Team 2v2 corner partnership (`RED ↔ YELLOW` or `GREEN ↔ BLUE`). */
+/** Compact dual-color 3D badge illustrating Team 2v2 corner partnership (`RED ↔ YELLOW` or `GREEN ↔ BLUE`). */
 @Composable
 private fun TeamLinkBadge(color: PlayerColor, label: String, highlighted: Boolean) {
     val palette = LocalBoardPalette.current
@@ -302,26 +283,43 @@ private fun TeamLinkBadge(color: PlayerColor, label: String, highlighted: Boolea
         Modifier
             .clip(RoundedCornerShape(50))
             .background(
-                if (highlighted) color.ui.copy(alpha = 0.18f) else palette.cardBorder.copy(alpha = 0.35f),
+                if (highlighted) Color(0xFF071538).copy(alpha = 0.85f) else palette.cardBorder.copy(alpha = 0.35f),
             )
-            .padding(horizontal = 5.dp, vertical = 1.dp),
+            .border(
+                width = 1.dp,
+                color = if (highlighted) LudoColors.Gold.copy(alpha = 0.75f) else Color.White.copy(alpha = 0.2f),
+                shape = RoundedCornerShape(50),
+            )
+            .padding(horizontal = 6.dp, vertical = 1.5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        Box(Modifier.size(6.dp).clip(CircleShape).background(color.ui))
-        Text("↔", fontSize = 8.sp, color = palette.textSecondary, lineHeight = 9.sp)
-        Box(Modifier.size(6.dp).clip(CircleShape).background(color.partner.ui))
+        Box(Modifier.size(6.5.dp).clip(CircleShape).background(color.ui))
+        Text("↔", fontSize = 8.sp, color = LudoColors.GoldLight, lineHeight = 9.sp)
+        Box(Modifier.size(6.5.dp).clip(CircleShape).background(color.partner.ui))
         Text(
             label,
             fontSize = 9.5.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = if (highlighted) palette.textPrimary else palette.textSecondary,
+            fontWeight = FontWeight.ExtraBold,
+            color = if (highlighted) Color(0xFFFFF59D) else palette.textSecondary,
             lineHeight = 11.sp,
         )
     }
 }
 
-// =================================================================== Home Screen
+private fun handleBottomNav(tab: BottomNavTab, vm: GameViewModel) {
+    when (tab) {
+        BottomNavTab.STATS -> vm.openStats()
+        BottomNavTab.RULES -> vm.openRules()
+        BottomNavTab.HOME -> vm.goHome()
+        BottomNavTab.QUICK -> vm.startQuickRush()
+        BottomNavTab.SETTINGS -> vm.openSettings()
+    }
+}
+
+// =================================================================== Home Screen (Reference 1 Premium 3D Layout)
+
+private enum class HomeModalKind { NONE, FRIENDS, WIFI, BLUETOOTH }
 
 @Composable
 fun HomeScreen(
@@ -331,293 +329,520 @@ fun HomeScreen(
     onJoinWifi: () -> Unit,
     onJoinBt: () -> Unit,
 ) {
-    val palette = LocalBoardPalette.current
     val stats = vm.stats
+    val bengaliDigits = isBanglaLocale()
+    var activeModal by rememberSaveable { mutableStateOf(HomeModalKind.NONE) }
 
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+        // 1. Top 3D Player Profile, Level Star, XP Progress & Wins/XP Pills
+        Royal3DTopHud(
+            playerName = vm.playerName,
+            playerAvatar = vm.playerAvatar,
+            level = stats.level,
+            xpInLevel = stats.xpInLevel,
+            wins = stats.wins,
+            totalXp = stats.xp,
+            bengaliDigits = bengaliDigits,
+            onProfileClick = vm::openStats,
+        )
+
+        // 2. Scrollable 3D Center Arena & 6 Glossy Mode Cards
         Column(
             Modifier
-                .widthIn(max = 640.dp)
-                .fillMaxSize()
+                .weight(1f)
+                .widthIn(max = 600.dp)
+                .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // 1. Modern Player Profile Header Bar
-            Card(
-                onClick = vm::openStats,
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = palette.cardBg),
-                border = BorderStroke(1.dp, palette.cardBorder),
-                elevation = CardDefaults.cardElevation(3.dp),
+            // Center Hero Row: Left Floating 3D Quick Buttons + Bangla Ludu Royal 3D Logo + Right Floating 3D Quick Buttons
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Row(
-                    Modifier.fillMaxWidth().padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        Modifier
-                            .size(46.dp)
-                            .clip(CircleShape)
-                            .background(LudoColors.Gold.copy(alpha = 0.22f))
-                            .border(2.dp, LudoColors.Gold, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(vm.playerAvatar, fontSize = 24.sp)
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(vm.playerName, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = palette.textPrimary)
-                            Box(
-                                Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(LudoColors.Gold.copy(alpha = 0.2f))
-                                    .padding(horizontal = 7.dp, vertical = 1.dp),
-                            ) {
-                                Text(
-                                    stringResource(R.string.level_badge, stats.level),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = palette.accentGold,
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        LinearProgressIndicator(
-                            progress = { stats.xpInLevel / 150f },
-                            modifier = Modifier.fillMaxWidth(0.85f).height(5.dp).clip(RoundedCornerShape(50)),
-                            color = LudoColors.Gold,
-                            trackColor = palette.cardBorder,
-                        )
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            "${stringResource(R.string.wins_short, stats.wins)}  ·  ${stringResource(R.string.streak_short, stats.currentStreak)}",
-                            fontSize = 11.5.sp,
-                            color = palette.textSecondary,
-                        )
-                    }
-                    IconButton(onClick = vm::cycleBoardSkin) {
-                        Icon(Icons.Filled.Palette, stringResource(R.string.board_skin_label), tint = palette.accentGold)
-                    }
-                    IconButton(onClick = vm::toggleSoundQuick) {
-                        Icon(
-                            if (vm.soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                            stringResource(R.string.sound_effects),
-                            tint = palette.textPrimary,
-                        )
-                    }
-                    IconButton(onClick = vm::openSettings) {
-                        Icon(Icons.Filled.Settings, stringResource(R.string.settings), tint = palette.textPrimary)
-                    }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Glossy3DSquareIconButton(
+                        kind = QuickIconKind.SETTINGS,
+                        contentDescription = stringResource(R.string.settings),
+                        onClick = vm::openSettings,
+                    )
+                    Glossy3DSquareIconButton(
+                        kind = QuickIconKind.STATS,
+                        contentDescription = stringResource(R.string.stats_title),
+                        onClick = vm::openStats,
+                    )
+                    Glossy3DSquareIconButton(
+                        kind = QuickIconKind.RULES,
+                        contentDescription = stringResource(R.string.rules),
+                        onClick = vm::openRules,
+                    )
+                }
+
+                BanglaLuduRoyal3DLogo(
+                    topRibbonText = stringResource(R.string.brand_title_top),
+                    mainLogoText = stringResource(R.string.brand_title_main),
+                    modifier = Modifier.weight(1f),
+                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Glossy3DSquareIconButton(
+                        kind = QuickIconKind.THEME_WHEEL,
+                        contentDescription = stringResource(R.string.board_skin_label),
+                        onClick = vm::cycleBoardSkin,
+                    )
+                    Glossy3DSquareIconButton(
+                        kind = if (vm.soundEnabled) QuickIconKind.SOUND_ON else QuickIconKind.SOUND_OFF,
+                        contentDescription = stringResource(R.string.sound_effects),
+                        onClick = vm::toggleSoundQuick,
+                    )
+                    Glossy3DSquareIconButton(
+                        kind = QuickIconKind.PLAYERS,
+                        contentDescription = stringResource(R.string.mode_card_friends),
+                        onClick = { activeModal = HomeModalKind.FRIENDS },
+                    )
                 }
             }
 
-            // 2. Emblem & App Title
-            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(LudoColors.Red, LudoColors.Green, LudoColors.Yellow, LudoColors.Blue).forEach {
-                        ColorDot(it, 20)
-                    }
-                }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    stringResource(R.string.app_name),
-                    fontSize = 34.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = palette.textPrimary,
-                    textAlign = TextAlign.Center,
-                )
-                Text(
-                    stringResource(R.string.home_subtitle),
-                    fontSize = 13.sp,
-                    color = palette.textSecondary,
-                    textAlign = TextAlign.Center,
-                )
+            // Active Recovery / Reconnect / Saved Local Match 3D Banners
+            if (vm.recoverableHostSession != null) {
+                HostRecoveryBanner(vm = vm, bengaliDigits = bengaliDigits)
             }
-
-            // 3a. Mid-Game Wi-Fi Reconnection Banner (Phase 3 Section 8)
             if (vm.reconnectTarget != null) {
-                ReconnectMatchBanner(vm = vm)
+                ReconnectMatchBanner(vm = vm, bengaliDigits = bengaliDigits)
             }
-
-            // 3b. Resume Saved Local Match Banner
             if (vm.savedMatch != null) {
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = LudoColors.Emerald.copy(alpha = 0.14f)),
-                    border = BorderStroke(1.5.dp, LudoColors.Emerald),
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                stringResource(R.string.resume_game),
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp,
-                                color = palette.textPrimary,
-                            )
-                            Text(
-                                stringResource(R.string.resume_game_desc),
-                                fontSize = 12.sp,
-                                color = palette.textSecondary,
-                            )
-                        }
-                        TextButton(onClick = vm::discardSavedMatch) {
-                            Text(stringResource(R.string.discard_saved), fontSize = 12.sp)
-                        }
-                        Button(
-                            onClick = vm::resumeSavedMatch,
-                            colors = ButtonDefaults.buttonColors(containerColor = LudoColors.Emerald, contentColor = Color.White),
-                            shape = RoundedCornerShape(12.dp),
-                        ) {
-                            Icon(Icons.Filled.PlayArrow, null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Play", fontWeight = FontWeight.Bold)
-                        }
-                    }
+                SavedLocalMatch3DBanner(vm = vm)
+            }
+
+            // 6 Glossy 3D Cushion Game Mode Cards (2x3 Grid matching Reference 1!)
+            // Row 1: Play vs Computer | Play with Friends
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Glossy3DModeCard(
+                    title = stringResource(R.string.mode_card_computer),
+                    kind = ModeIllustrationKind.COMPUTER,
+                    topColor = Color(0xFFFDE047),
+                    bottomColor = Color(0xFFEAB308),
+                    lipColor = Color(0xFFA16207),
+                    borderColor = Color(0xFFFEF9C3),
+                    textOutlineColor = Color(0xFF422006),
+                    onClick = vm::startVsComputer,
+                    modifier = Modifier.weight(1f),
+                )
+                Glossy3DModeCard(
+                    title = stringResource(R.string.mode_card_friends),
+                    kind = ModeIllustrationKind.FRIENDS,
+                    topColor = Color(0xFFF472B6),
+                    bottomColor = Color(0xFFDB2777),
+                    lipColor = Color(0xFF831843),
+                    borderColor = Color(0xFFFBCFE8),
+                    textOutlineColor = Color(0xFF500724),
+                    onClick = { activeModal = HomeModalKind.FRIENDS },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            // Row 2: Pass & Play | Team Ludo (2v2)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Glossy3DModeCard(
+                    title = stringResource(R.string.mode_card_pass_play),
+                    kind = ModeIllustrationKind.PASS_PLAY,
+                    topColor = Color(0xFF38BDF8),
+                    bottomColor = Color(0xFF0284C7),
+                    lipColor = Color(0xFF075985),
+                    borderColor = Color(0xFFBAE6FD),
+                    textOutlineColor = Color(0xFF082F49),
+                    onClick = vm::startPassAndPlay,
+                    modifier = Modifier.weight(1f),
+                )
+                Glossy3DModeCard(
+                    title = stringResource(R.string.mode_card_team_2v2),
+                    kind = ModeIllustrationKind.TEAM_2V2,
+                    topColor = Color(0xFF4ADE80),
+                    bottomColor = Color(0xFF16A34A),
+                    lipColor = Color(0xFF14532D),
+                    borderColor = Color(0xFFBBF7D0),
+                    textOutlineColor = Color(0xFF052E16),
+                    badgeText = "2v2".toLocalizedDigits(bengaliDigits),
+                    onClick = vm::startBanglaTeam,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            // Row 3: Wi-Fi / Hotspot Multiplayer | Bluetooth Multiplayer
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Glossy3DModeCard(
+                    title = stringResource(R.string.mode_card_wifi),
+                    kind = ModeIllustrationKind.WIFI,
+                    topColor = Color(0xFFFB923C),
+                    bottomColor = Color(0xFFEA580C),
+                    lipColor = Color(0xFF9A3412),
+                    borderColor = Color(0xFFFED7AA),
+                    textOutlineColor = Color(0xFF431407),
+                    onClick = { activeModal = HomeModalKind.WIFI },
+                    modifier = Modifier.weight(1f),
+                )
+                Glossy3DModeCard(
+                    title = stringResource(R.string.mode_card_bluetooth),
+                    kind = ModeIllustrationKind.BLUETOOTH,
+                    topColor = Color(0xFFA78BFA),
+                    bottomColor = Color(0xFF7C3AED),
+                    lipColor = Color(0xFF4C1D95),
+                    borderColor = Color(0xFFDDD6FE),
+                    textOutlineColor = Color(0xFF2E1065),
+                    onClick = { activeModal = HomeModalKind.BLUETOOTH },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            Spacer(Modifier.height(4.dp))
+        }
+
+        // 3. Docked 3D Bottom Navigation Bar (Reference 1 Bottom Bar)
+        Royal3DBottomNavBar(
+            activeTab = BottomNavTab.HOME,
+            statsLabel = stringResource(R.string.nav_stats),
+            rulesLabel = stringResource(R.string.nav_rules),
+            homeLabel = stringResource(R.string.nav_home),
+            quickLabel = stringResource(R.string.nav_quick),
+            settingsLabel = stringResource(R.string.nav_settings),
+            onSelect = { tab -> handleBottomNav(tab, vm) },
+        )
+    }
+
+    // 3D Mode Selection Sub-Modals
+    when (activeModal) {
+        HomeModalKind.WIFI -> MultiplayerHub3DDialog(
+            title = stringResource(R.string.mp_hub_wifi_title),
+            subtitle = stringResource(R.string.join_wifi_help),
+            isWifi = true,
+            onHost = { activeModal = HomeModalKind.NONE; onHostWifi() },
+            onJoin = { activeModal = HomeModalKind.NONE; onJoinWifi() },
+            onDismiss = { activeModal = HomeModalKind.NONE },
+        )
+        HomeModalKind.BLUETOOTH -> MultiplayerHub3DDialog(
+            title = stringResource(R.string.mp_hub_bt_title),
+            subtitle = stringResource(R.string.bt_help),
+            isWifi = false,
+            onHost = { activeModal = HomeModalKind.NONE; onHostBt() },
+            onJoin = { activeModal = HomeModalKind.NONE; onJoinBt() },
+            onDismiss = { activeModal = HomeModalKind.NONE },
+        )
+        HomeModalKind.FRIENDS -> FriendsHub3DDialog(
+            onTeam2v2 = { activeModal = HomeModalKind.NONE; vm.startBanglaTeam() },
+            onPassPlay = { activeModal = HomeModalKind.NONE; vm.startPassAndPlay() },
+            onWifi = { activeModal = HomeModalKind.WIFI },
+            onBluetooth = { activeModal = HomeModalKind.BLUETOOTH },
+            onDismiss = { activeModal = HomeModalKind.NONE },
+        )
+        HomeModalKind.NONE -> {}
+    }
+}
+
+@Composable
+private fun MultiplayerHub3DDialog(
+    title: String,
+    subtitle: String,
+    isWifi: Boolean,
+    onHost: () -> Unit,
+    onJoin: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Royal3DPanel(
+            modifier = Modifier.fillMaxWidth(),
+            cornerRadius = 24.dp,
+            contentPadding = PaddingValues(18.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    if (isWifi) Icons.Filled.Wifi else Icons.Filled.Bluetooth,
+                    contentDescription = null,
+                    tint = LudoColors.GoldLight,
+                    modifier = Modifier.size(26.dp),
+                )
+                Spacer(Modifier.width(10.dp))
+                OutlinedGameText(
+                    text = title,
+                    fontSize = 18.sp,
+                    fillColor = Color(0xFFFFF59D),
+                    textAlign = TextAlign.Start,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Filled.Close, stringResource(R.string.cancel), tint = Color.White)
                 }
             }
-
-            // 4. Primary Game Modes
-            Text(stringResource(R.string.section_quick_play), fontWeight = FontWeight.Bold, fontSize = 14.sp, color = palette.textSecondary)
-
-            HeroModeCard(
-                title = stringResource(R.string.mode_bangla_team),
-                subtitle = stringResource(R.string.mode_bangla_team_desc),
-                icon = Icons.Filled.Groups,
-                gradient = listOf(Color(0xFFC62828), Color(0xFFD97706)),
-                badge = "2v2 জুটি",
-                onClick = vm::startBanglaTeam,
-            )
-
-            HeroModeCard(
-                title = stringResource(R.string.mode_quick_rush),
-                subtitle = stringResource(R.string.mode_quick_rush_desc),
-                icon = Icons.Filled.Bolt,
-                gradient = listOf(Color(0xFF0F766E), Color(0xFF2E9E4F)),
-                badge = "FAST",
-                onClick = vm::startQuickRush,
-            )
-
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                CompactActionTile(
-                    title = stringResource(R.string.mode_classic_solo),
-                    subtitle = stringResource(R.string.mode_classic_solo_desc),
-                    icon = Icons.Filled.EmojiEvents,
-                    tint = LudoColors.YellowDark,
-                    modifier = Modifier.weight(1f),
-                    onClick = vm::startClassicSolo,
-                )
-                CompactActionTile(
-                    title = stringResource(R.string.play_local),
-                    subtitle = stringResource(R.string.play_local_desc),
-                    icon = Icons.Filled.Smartphone,
-                    tint = LudoColors.Blue,
-                    modifier = Modifier.weight(1f),
-                    onClick = vm::startLocal,
-                )
-            }
-
-            // 5. Offline Multiplayer Section (WiFi Hotspot / LAN & Bluetooth)
+            Spacer(Modifier.height(6.dp))
             Text(
-                stringResource(R.string.section_multiplayer),
-                fontWeight = FontWeight.Bold,
-                fontSize = 14.sp,
-                color = palette.textSecondary,
-                modifier = Modifier.padding(top = 4.dp),
+                subtitle,
+                color = Color(0xFFBAE6FD),
+                fontSize = 12.5.sp,
+                lineHeight = 17.sp,
             )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                CompactActionTile(
-                    title = stringResource(R.string.host_wifi),
-                    icon = Icons.Filled.WifiTethering,
-                    tint = LudoColors.Green,
-                    modifier = Modifier.weight(1f),
-                    onClick = onHostWifi,
-                )
-                CompactActionTile(
-                    title = stringResource(R.string.join_wifi),
-                    icon = Icons.Filled.Wifi,
-                    tint = LudoColors.Emerald,
-                    modifier = Modifier.weight(1f),
-                    onClick = onJoinWifi,
-                )
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                CompactActionTile(
-                    title = stringResource(R.string.host_bt),
-                    icon = Icons.Filled.Bluetooth,
-                    tint = LudoColors.Blue,
-                    modifier = Modifier.weight(1f),
-                    onClick = onHostBt,
-                )
-                CompactActionTile(
-                    title = stringResource(R.string.join_bt),
-                    icon = Icons.Filled.Bluetooth,
-                    tint = Color(0xFF0284C7),
-                    modifier = Modifier.weight(1f),
-                    onClick = onJoinBt,
-                )
-            }
+            Spacer(Modifier.height(14.dp))
+            Glossy3DButton(
+                text = stringResource(R.string.mp_create_room),
+                onClick = onHost,
+                modifier = Modifier.fillMaxWidth(),
+                topColor = Color(0xFF4ADE80),
+                bottomColor = Color(0xFF16A34A),
+                lipColor = Color(0xFF14532D),
+                borderColor = Color(0xFFBBF7D0),
+                textOutlineColor = Color(0xFF052E16),
+                leadingContent = {
+                    Icon(
+                        if (isWifi) Icons.Filled.WifiTethering else Icons.Filled.Bluetooth,
+                        null,
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp),
+                    )
+                },
+            )
+            Spacer(Modifier.height(10.dp))
+            Glossy3DButton(
+                text = stringResource(R.string.mp_join_room),
+                onClick = onJoin,
+                modifier = Modifier.fillMaxWidth(),
+                topColor = Color(0xFF38BDF8),
+                bottomColor = Color(0xFF0284C7),
+                lipColor = Color(0xFF075985),
+                borderColor = Color(0xFFBAE6FD),
+                textOutlineColor = Color(0xFF082F49),
+                leadingContent = {
+                    Icon(
+                        if (isWifi) Icons.Filled.Wifi else Icons.Filled.Bluetooth,
+                        null,
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp),
+                    )
+                },
+            )
+        }
+    }
+}
 
-            // 6. Bottom Utility Buttons
-            Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(onClick = vm::openRules, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
-                    Icon(Icons.AutoMirrored.Filled.MenuBook, null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.rules))
+@Composable
+private fun FriendsHub3DDialog(
+    onTeam2v2: () -> Unit,
+    onPassPlay: () -> Unit,
+    onWifi: () -> Unit,
+    onBluetooth: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Royal3DPanel(
+            modifier = Modifier.fillMaxWidth(),
+            cornerRadius = 24.dp,
+            contentPadding = PaddingValues(18.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedGameText(
+                    text = stringResource(R.string.mp_hub_friends_title),
+                    fontSize = 17.sp,
+                    fillColor = Color(0xFFFFF59D),
+                    textAlign = TextAlign.Start,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Filled.Close, stringResource(R.string.cancel), tint = Color.White)
                 }
-                OutlinedButton(onClick = vm::openStats, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
-                    Icon(Icons.Filled.EmojiEvents, null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.stats_title))
-                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Glossy3DButton(
+                    text = stringResource(R.string.mode_card_wifi),
+                    onClick = onWifi,
+                    modifier = Modifier.fillMaxWidth(),
+                    topColor = Color(0xFFFB923C),
+                    bottomColor = Color(0xFFEA580C),
+                    lipColor = Color(0xFF9A3412),
+                    borderColor = Color(0xFFFED7AA),
+                    textOutlineColor = Color(0xFF431407),
+                )
+                Glossy3DButton(
+                    text = stringResource(R.string.mode_card_bluetooth),
+                    onClick = onBluetooth,
+                    modifier = Modifier.fillMaxWidth(),
+                    topColor = Color(0xFFA78BFA),
+                    bottomColor = Color(0xFF7C3AED),
+                    lipColor = Color(0xFF4C1D95),
+                    borderColor = Color(0xFFDDD6FE),
+                    textOutlineColor = Color(0xFF2E1065),
+                )
+                Glossy3DButton(
+                    text = stringResource(R.string.mode_card_team_2v2),
+                    onClick = onTeam2v2,
+                    modifier = Modifier.fillMaxWidth(),
+                    topColor = Color(0xFF4ADE80),
+                    bottomColor = Color(0xFF16A34A),
+                    lipColor = Color(0xFF14532D),
+                    borderColor = Color(0xFFBBF7D0),
+                    textOutlineColor = Color(0xFF052E16),
+                )
+                Glossy3DButton(
+                    text = stringResource(R.string.mode_card_pass_play),
+                    onClick = onPassPlay,
+                    modifier = Modifier.fillMaxWidth(),
+                    topColor = Color(0xFF38BDF8),
+                    bottomColor = Color(0xFF0284C7),
+                    lipColor = Color(0xFF075985),
+                    borderColor = Color(0xFFBAE6FD),
+                    textOutlineColor = Color(0xFF082F49),
+                )
             }
         }
     }
 }
 
 @Composable
-private fun ReconnectMatchBanner(vm: GameViewModel) {
-    val target = vm.reconnectTarget ?: return
-    val palette = LocalBoardPalette.current
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = LudoColors.Blue.copy(alpha = 0.14f)),
-        border = BorderStroke(1.5.dp, LudoColors.Blue),
+private fun SavedLocalMatch3DBanner(vm: GameViewModel) {
+    Royal3DPanel(
+        modifier = Modifier.fillMaxWidth(),
+        topColor = Color(0xFF065F46),
+        bottomColor = Color(0xFF064E3B),
+        borderColor = Color(0xFF34D399),
+        cornerRadius = 18.dp,
+        contentPadding = PaddingValues(12.dp),
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f)) {
-                Text(
-                    stringResource(R.string.reconnect_banner_title),
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
-                    color = palette.textPrimary,
+                OutlinedGameText(
+                    text = stringResource(R.string.resume_game),
+                    fontSize = 14.5.sp,
+                    fillColor = Color(0xFFA7F3D0),
+                    textAlign = TextAlign.Start,
                 )
                 Text(
-                    stringResource(R.string.reconnect_banner_desc, target.host),
-                    fontSize = 12.sp,
-                    color = palette.textSecondary,
+                    stringResource(R.string.resume_game_desc),
+                    fontSize = 11.5.sp,
+                    color = Color(0xFFECFDF5),
                 )
             }
-            TextButton(onClick = vm::dismissReconnectTarget, enabled = !vm.connecting) {
-                Text(stringResource(R.string.discard_saved), fontSize = 12.sp)
+            Text(
+                stringResource(R.string.discard_saved),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFFFCA5A5),
+                modifier = Modifier
+                    .clickable(onClick = vm::discardSavedMatch)
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+            )
+            Glossy3DButton(
+                text = stringResource(R.string.resume_play_btn),
+                onClick = vm::resumeSavedMatch,
+                height = 38.dp,
+                fontSize = 13.5.sp,
+                cornerRadius = 12.dp,
+                modifier = Modifier.width(88.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReconnectMatchBanner(vm: GameViewModel, bengaliDigits: Boolean = isBanglaLocale()) {
+    val target = vm.reconnectTarget ?: return
+    Royal3DPanel(
+        modifier = Modifier.fillMaxWidth(),
+        topColor = Color(0xFF1E3A8A),
+        bottomColor = Color(0xFF0F2359),
+        borderColor = Color(0xFF38BDF8),
+        cornerRadius = 18.dp,
+        contentPadding = PaddingValues(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f)) {
+                OutlinedGameText(
+                    text = stringResource(R.string.reconnect_banner_title),
+                    fontSize = 14.5.sp,
+                    fillColor = Color(0xFFBAE6FD),
+                    textAlign = TextAlign.Start,
+                )
+                Text(
+                    stringResource(R.string.reconnect_banner_desc, target.host.toLocalizedDigits(bengaliDigits)),
+                    fontSize = 11.5.sp,
+                    color = Color(0xFFE0F2FE),
+                )
             }
-            Button(
+            Text(
+                stringResource(R.string.discard_saved),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFFFCA5A5),
+                modifier = Modifier
+                    .clickable(enabled = !vm.connecting, onClick = vm::dismissReconnectTarget)
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+            )
+            Glossy3DButton(
+                text = stringResource(R.string.reconnect_btn),
                 onClick = vm::reconnectToMatch,
                 enabled = !vm.connecting,
-                colors = ButtonDefaults.buttonColors(containerColor = LudoColors.Blue, contentColor = Color.White),
-                shape = RoundedCornerShape(12.dp),
-            ) {
-                Icon(Icons.Filled.Refresh, null, modifier = Modifier.size(17.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(stringResource(R.string.reconnect_btn), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                topColor = Color(0xFF38BDF8),
+                bottomColor = Color(0xFF0284C7),
+                lipColor = Color(0xFF075985),
+                borderColor = Color(0xFFBAE6FD),
+                textOutlineColor = Color(0xFF082F49),
+                height = 38.dp,
+                fontSize = 12.5.sp,
+                cornerRadius = 12.dp,
+                modifier = Modifier.width(96.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun HostRecoveryBanner(vm: GameViewModel, bengaliDigits: Boolean = isBanglaLocale()) {
+    val snap = vm.recoverableHostSession ?: return
+    Royal3DPanel(
+        modifier = Modifier.fillMaxWidth(),
+        topColor = Color(0xFF78350F),
+        bottomColor = Color(0xFF451A03),
+        borderColor = LudoColors.GoldLight,
+        cornerRadius = 18.dp,
+        contentPadding = PaddingValues(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f)) {
+                OutlinedGameText(
+                    text = stringResource(R.string.host_recovery_title),
+                    fontSize = 14.5.sp,
+                    fillColor = Color(0xFFFFF59D),
+                    textAlign = TextAlign.Start,
+                )
+                Text(
+                    stringResource(R.string.host_recovery_desc, snap.registry.roomPin.toLocalizedDigits(bengaliDigits)),
+                    fontSize = 11.5.sp,
+                    color = Color(0xFFFEF3C7),
+                )
             }
+            Text(
+                stringResource(R.string.discard_saved),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFFFCA5A5),
+                modifier = Modifier
+                    .clickable(onClick = vm::discardHostRecovery)
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+            )
+            Glossy3DButton(
+                text = stringResource(R.string.host_recovery_btn),
+                onClick = vm::restoreHostSession,
+                topColor = Color(0xFFFDE047),
+                bottomColor = Color(0xFFEAB308),
+                lipColor = Color(0xFFA16207),
+                borderColor = Color(0xFFFEF9C3),
+                textOutlineColor = Color(0xFF422006),
+                height = 38.dp,
+                fontSize = 12.5.sp,
+                cornerRadius = 12.dp,
+                modifier = Modifier.width(98.dp),
+            )
         }
     }
 }
@@ -627,48 +852,52 @@ private fun ConnectedPlayerListSection(
     players: List<ConnectedClientUi>,
     onKick: (String) -> Unit,
 ) {
-    val palette = LocalBoardPalette.current
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         players.forEach { p ->
             Row(
                 Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(palette.cardBorder.copy(alpha = 0.22f))
-                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                    .background(Color(0xFF061336))
+                    .border(1.dp, Color(0xFF3B82F6).copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 ColorDot(p.color.ui, 16)
                 Spacer(Modifier.width(8.dp))
-                Text(p.avatar, fontSize = 16.sp)
+                Text(p.avatar, fontSize = 18.sp)
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(p.name, fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = palette.textPrimary)
+                    Text(p.name, fontWeight = FontWeight.ExtraBold, fontSize = 13.5.sp, color = Color.White)
                     Text(
                         stringResource(if (p.connected) R.string.status_online else R.string.status_offline_reconnectable),
                         fontSize = 11.sp,
-                        color = if (p.connected) LudoColors.Green else palette.accentGold,
+                        color = if (p.connected) Color(0xFF4ADE80) else LudoColors.GoldLight,
                     )
                 }
-                OutlinedButton(
+                Glossy3DButton(
+                    text = stringResource(R.string.kick_player),
                     onClick = { onKick(p.clientId) },
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, LudoColors.Red.copy(alpha = 0.65f)),
-                ) {
-                    Icon(Icons.Filled.Close, null, tint = LudoColors.Red, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(stringResource(R.string.kick_player), color = LudoColors.Red, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                }
+                    topColor = Color(0xFFFB7185),
+                    bottomColor = Color(0xFFE11D48),
+                    lipColor = Color(0xFF881337),
+                    borderColor = Color(0xFFFECDD3),
+                    textOutlineColor = Color(0xFF4C0519),
+                    height = 32.dp,
+                    fontSize = 11.5.sp,
+                    cornerRadius = 10.dp,
+                    modifier = Modifier.width(74.dp),
+                )
             }
         }
     }
 }
 
-// =================================================================== Lobby Screen
+// =================================================================== 3D Player Selection & Multiplayer Lobby Screen
 
 @Composable
 fun LobbyScreen(vm: GameViewModel, onBackRequest: () -> Unit = vm::goHome) {
-    val palette = LocalBoardPalette.current
+    val bengaliDigits = isBanglaLocale()
     val title = when (vm.mode) {
         Mode.LOCAL -> stringResource(R.string.lobby_local)
         Mode.HOST -> stringResource(R.string.lobby_host)
@@ -676,61 +905,86 @@ fun LobbyScreen(vm: GameViewModel, onBackRequest: () -> Unit = vm::goHome) {
     }
     ScreenScaffold(title, onBack = onBackRequest) {
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (vm.mode == Mode.HOST) {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = LudoColors.Blue.copy(alpha = 0.12f)),
-                    border = BorderStroke(1.dp, LudoColors.Blue.copy(alpha = 0.5f)),
+                Royal3DPanel(
+                    modifier = Modifier.fillMaxWidth(),
+                    borderColor = Color(0xFF38BDF8),
                 ) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (vm.hostInfo.isEmpty()) {
-                            Text(stringResource(R.string.host_starting), color = palette.textPrimary)
+                            Text(stringResource(R.string.host_starting), color = Color.White, fontWeight = FontWeight.Bold)
                         } else {
                             Text(
-                                if (vm.transportKind == TransportKind.WIFI) stringResource(R.string.host_wifi_help, vm.hostInfo)
-                                else stringResource(R.string.host_bt_help, vm.hostInfo),
-                                color = palette.textPrimary,
+                                if (vm.transportKind == TransportKind.WIFI) {
+                                    stringResource(R.string.host_wifi_help, vm.hostInfo.toLocalizedDigits(bengaliDigits))
+                                } else {
+                                    stringResource(R.string.host_bt_help, vm.hostInfo)
+                                },
+                                color = Color(0xFFE0F2FE),
                                 fontSize = 13.sp,
                             )
                         }
                         if (vm.transportKind == TransportKind.WIFI && vm.roomPin.isNotEmpty()) {
+                            // 3D Golden Vault PIN Plaque
                             Row(
                                 Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(LudoColors.Gold.copy(alpha = 0.18f))
-                                    .border(1.dp, LudoColors.Gold.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(Brush.horizontalGradient(listOf(Color(0xFF451A03), Color(0xFF78350F), Color(0xFF451A03))))
+                                    .border(1.8.dp, LudoColors.GoldLight, RoundedCornerShape(16.dp))
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(Icons.Filled.Lock, null, tint = palette.accentGold, modifier = Modifier.size(20.dp))
+                                Icon(Icons.Filled.Lock, null, tint = LudoColors.GoldLight, modifier = Modifier.size(22.dp))
                                 Spacer(Modifier.width(8.dp))
                                 Column(Modifier.weight(1f)) {
-                                    Text(stringResource(R.string.room_pin_label), fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = palette.accentGold)
-                                    Text(stringResource(R.string.room_pin_share_hint), fontSize = 11.sp, color = palette.textSecondary)
+                                    OutlinedGameText(
+                                        text = stringResource(R.string.room_pin_label),
+                                        fontSize = 13.sp,
+                                        fillColor = Color(0xFFFFF59D),
+                                        textAlign = TextAlign.Start,
+                                    )
+                                    Text(stringResource(R.string.room_pin_share_hint), fontSize = 11.sp, color = Color(0xFFFEF3C7))
                                 }
-                                Text(
-                                    vm.roomPin.toCharArray().joinToString(" "),
-                                    fontSize = 22.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = palette.textPrimary,
-                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    vm.roomPin.toLocalizedDigits(bengaliDigits).forEach { ch ->
+                                        Box(
+                                            Modifier
+                                                .size(34.dp, 40.dp)
+                                                .clip(RoundedCornerShape(9.dp))
+                                                .background(Color(0xFF091533))
+                                                .border(1.5.dp, LudoColors.Gold, RoundedCornerShape(9.dp)),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            OutlinedGameText(
+                                                text = ch.toString(),
+                                                fontSize = 19.sp,
+                                                fillColor = Color(0xFFFFF59D),
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
-                        Text(
-                            stringResource(R.string.connected_count, vm.connectedCount),
-                            fontWeight = FontWeight.Bold,
-                            color = LudoColors.Blue,
+                        OutlinedGameText(
+                            text = stringResource(R.string.connected_count, vm.connectedCount).toLocalizedDigits(bengaliDigits),
+                            fontSize = 13.5.sp,
+                            fillColor = Color(0xFF7DD3FC),
+                            textAlign = TextAlign.Start,
                         )
                         if (vm.connectedPlayers.isNotEmpty()) {
-                            HorizontalDivider(color = LudoColors.Blue.copy(alpha = 0.25f))
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.16f))
                             Text(
                                 stringResource(R.string.connected_players_title),
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = palette.textPrimary,
+                                color = LudoColors.GoldLight,
                             )
                             ConnectedPlayerListSection(
                                 players = vm.connectedPlayers,
@@ -742,9 +996,16 @@ fun LobbyScreen(vm: GameViewModel, onBackRequest: () -> Unit = vm::goHome) {
             }
 
             if (vm.mode != Mode.CLIENT) {
-                Text(stringResource(R.string.preset_label), fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = palette.textSecondary)
+                OutlinedGameText(
+                    text = stringResource(R.string.preset_label),
+                    fontSize = 13.5.sp,
+                    fillColor = Color(0xFFBAE6FD),
+                    textAlign = TextAlign.Start,
+                )
                 Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     val presets = listOf(
@@ -754,42 +1015,45 @@ fun LobbyScreen(vm: GameViewModel, onBackRequest: () -> Unit = vm::goHome) {
                         RulePreset.HARDCORE_REGIONAL to R.string.preset_hardcore,
                     )
                     presets.forEach { (preset, labelRes) ->
-                        FilterChip(
+                        Royal3DChip(
+                            label = stringResource(labelRes),
                             selected = vm.rules == preset.toRuleSet(),
                             onClick = { vm.applyPreset(preset) },
-                            label = { Text(stringResource(labelRes), fontSize = 12.sp) },
                         )
                     }
                 }
             }
 
-            Card(
-                colors = CardDefaults.cardColors(containerColor = palette.cardBg),
-                border = BorderStroke(1.dp, palette.cardBorder),
+            // Team 2v2 Partnership 3D Panel
+            Royal3DPanel(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
             ) {
-                Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            stringResource(R.string.rule_team_play),
-                            modifier = Modifier.weight(1f).padding(end = 8.dp),
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.5.sp,
-                            color = palette.textPrimary,
-                        )
-                        Switch(
-                            checked = vm.rules.teamPlay,
-                            enabled = vm.mode != Mode.CLIENT,
-                            onCheckedChange = { vm.updateRules(vm.rules.copy(teamPlay = it)) },
-                        )
-                    }
-                    if (vm.rules.teamPlay) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(bottom = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            TeamLinkBadge(PlayerColor.RED, stringResource(R.string.team_a), highlighted = true)
-                            TeamLinkBadge(PlayerColor.GREEN, stringResource(R.string.team_b), highlighted = true)
-                        }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(R.string.rule_team_play),
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.5.sp,
+                        color = Color.White,
+                    )
+                    Switch(
+                        checked = vm.rules.teamPlay,
+                        enabled = vm.mode != Mode.CLIENT,
+                        onCheckedChange = { vm.updateRules(vm.rules.copy(teamPlay = it)) },
+                        colors = royalSwitchColors(),
+                    )
+                }
+                if (vm.rules.teamPlay) {
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        TeamLinkBadge(PlayerColor.RED, stringResource(R.string.team_a), highlighted = true)
+                        TeamLinkBadge(PlayerColor.GREEN, stringResource(R.string.team_b), highlighted = true)
                     }
                 }
             }
@@ -797,14 +1061,14 @@ fun LobbyScreen(vm: GameViewModel, onBackRequest: () -> Unit = vm::goHome) {
             if (vm.mode != Mode.CLIENT) {
                 Text(
                     stringResource(if (vm.swapSelection != null) R.string.swap_seat_hint else R.string.tap_seat_hint),
-                    color = if (vm.swapSelection != null) palette.accentGold else palette.textSecondary,
-                    fontWeight = if (vm.swapSelection != null) FontWeight.Bold else FontWeight.Normal,
+                    color = if (vm.swapSelection != null) LudoColors.GoldLight else Color(0xFFBAE6FD),
+                    fontWeight = FontWeight.SemiBold,
                     fontSize = 12.5.sp,
                 )
             }
 
             vm.seats.forEachIndexed { i, seat ->
-                SeatRow(
+                SeatRow3D(
                     seat = seat,
                     teamPlay = vm.rules.teamPlay,
                     mine = vm.mode == Mode.CLIENT && seat.type == SeatType.REMOTE && seat.owner == vm.myClientId,
@@ -818,43 +1082,50 @@ fun LobbyScreen(vm: GameViewModel, onBackRequest: () -> Unit = vm::goHome) {
                 )
             }
 
-            OutlinedButton(onClick = vm::openRules, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-                Icon(Icons.AutoMirrored.Filled.MenuBook, null)
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.rules))
-            }
+            Glossy3DButton(
+                text = stringResource(R.string.rules),
+                onClick = vm::openRules,
+                modifier = Modifier.fillMaxWidth(),
+                topColor = Color(0xFF38BDF8),
+                bottomColor = Color(0xFF0284C7),
+                lipColor = Color(0xFF075985),
+                borderColor = Color(0xFFBAE6FD),
+                textOutlineColor = Color(0xFF082F49),
+                height = 46.dp,
+            )
 
             if (vm.mode == Mode.CLIENT) {
-                Row(
-                    Modifier.fillMaxWidth().padding(8.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(10.dp))
-                    Text(stringResource(R.string.waiting_host), color = palette.textPrimary)
+                Royal3DPanel(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp, color = LudoColors.GoldLight)
+                        Spacer(Modifier.width(10.dp))
+                        OutlinedGameText(text = stringResource(R.string.waiting_host), fontSize = 15.sp)
+                    }
                 }
             } else {
-                val startInteraction = remember { MutableInteractionSource() }
-                val startScale = rememberPressScale(startInteraction)
-                Button(
+                Glossy3DButton(
+                    text = stringResource(R.string.start_game),
                     onClick = vm::startGame,
-                    interactionSource = startInteraction,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(54.dp)
-                        .graphicsLayer { scaleX = startScale; scaleY = startScale },
-                    shape = RoundedCornerShape(16.dp),
-                ) {
-                    Text(stringResource(R.string.start_game), fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                }
+                    modifier = Modifier.fillMaxWidth(),
+                    topColor = Color(0xFF4ADE80),
+                    bottomColor = Color(0xFF16A34A),
+                    lipColor = Color(0xFF14532D),
+                    borderColor = Color(0xFFBBF7D0),
+                    textOutlineColor = Color(0xFF052E16),
+                    height = 56.dp,
+                    fontSize = 19.sp,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun SeatRow(
+private fun SeatRow3D(
     seat: Seat,
     teamPlay: Boolean,
     mine: Boolean,
@@ -866,7 +1137,6 @@ private fun SeatRow(
     onSwap: () -> Unit,
     onKick: () -> Unit,
 ) {
-    val palette = LocalBoardPalette.current
     val typeLabel = when (seat.type) {
         SeatType.EMPTY -> R.string.seat_empty
         SeatType.LOCAL -> R.string.seat_local
@@ -874,75 +1144,99 @@ private fun SeatRow(
         SeatType.REMOTE -> R.string.seat_remote
     }
     val active = seat.type != SeatType.EMPTY
-    val border = when {
-        swapSelected -> BorderStroke(2.5.dp, palette.accentGold)
-        mine -> BorderStroke(2.5.dp, seat.color.ui)
-        else -> BorderStroke(1.dp, palette.cardBorder)
+    val shape = RoundedCornerShape(18.dp)
+    val borderColor = when {
+        swapSelected -> LudoColors.GoldLight
+        mine -> seat.color.uiLight
+        active -> seat.color.ui
+        else -> Color(0xFF3B82F6).copy(alpha = 0.45f)
     }
-    Card(
-        modifier = Modifier.fillMaxWidth().then(if (clickable) Modifier.clickable(onClick = onClick) else Modifier),
-        colors = CardDefaults.cardColors(
-            containerColor = if (active) palette.cardBg else palette.cardBg.copy(alpha = 0.55f),
-        ),
-        border = border,
-        shape = RoundedCornerShape(14.dp),
+
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .shadow(if (active) 6.dp else 2.dp, shape)
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    if (active) listOf(Color(0xFF173D8C), Color(0xFF0B2259))
+                    else listOf(Color(0xFF0B1E4D).copy(alpha = 0.7f), Color(0xFF071336).copy(alpha = 0.7f)),
+                ),
+            )
+            .border(if (swapSelected || mine) 2.5.dp else 1.8.dp, borderColor, shape)
+            .then(if (clickable) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(if (active) seat.color.ui else seat.color.ui.copy(alpha = 0.25f))
-                    .border(2.dp, Color.White.copy(alpha = 0.8f), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (active) Text(seat.avatar, fontSize = 19.sp)
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    if (active) seat.name + if (mine) " (${stringResource(R.string.you)})" else "" else stringResource(seat.color.label),
-                    fontWeight = FontWeight.Bold,
-                    color = palette.textPrimary,
+        // 3D Pawn Color Avatar Medallion
+        Box(
+            Modifier
+                .size(46.dp)
+                .shadow(4.dp, RoundedCornerShape(13.dp))
+                .clip(RoundedCornerShape(13.dp))
+                .background(
+                    Brush.verticalGradient(
+                        if (active) listOf(seat.color.uiLight, seat.color.ui, seat.color.uiDark)
+                        else listOf(seat.color.ui.copy(alpha = 0.35f), seat.color.uiDark.copy(alpha = 0.35f)),
+                    ),
                 )
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (teamPlay) {
-                        TeamLinkBadge(
-                            color = seat.color,
-                            label = stringResource(if (seat.color.teamId == 0) R.string.team_short_a else R.string.team_short_b),
-                            highlighted = active,
-                        )
-                    }
-                    Text(stringResource(typeLabel), color = palette.textSecondary, fontSize = 12.5.sp)
-                }
+                .border(2.dp, Color.White.copy(alpha = if (active) 0.9f else 0.4f), RoundedCornerShape(13.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (active) {
+                Text(seat.avatar, fontSize = 22.sp)
             }
-            if (canEdit) {
-                IconButton(onClick = onSwap) {
-                    Icon(
-                        Icons.Filled.SwapVert,
-                        contentDescription = stringResource(R.string.swap_seat),
-                        tint = if (swapSelected) palette.accentGold else palette.textSecondary,
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            OutlinedGameText(
+                text = if (active) seat.name + if (mine) " (${stringResource(R.string.you)})" else "" else stringResource(seat.color.label),
+                fontSize = 15.sp,
+                fillColor = if (active) Color.White else Color(0xFF94A3B8),
+                textAlign = TextAlign.Start,
+            )
+            Spacer(Modifier.height(2.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (teamPlay) {
+                    TeamLinkBadge(
+                        color = seat.color,
+                        label = stringResource(if (seat.color.teamId == 0) R.string.team_short_a else R.string.team_short_b),
+                        highlighted = active,
                     )
                 }
+                Text(
+                    stringResource(typeLabel),
+                    color = if (active) Color(0xFFBAE6FD) else Color(0xFF64748B),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
             }
-            if (canKick) {
-                IconButton(onClick = onKick) {
-                    Icon(
-                        Icons.Filled.Close,
-                        contentDescription = stringResource(R.string.kick_player),
-                        tint = LudoColors.Red,
-                    )
-                }
+        }
+        if (canEdit) {
+            IconButton(onClick = onSwap) {
+                Icon(
+                    Icons.Filled.SwapVert,
+                    contentDescription = stringResource(R.string.swap_seat),
+                    tint = if (swapSelected) LudoColors.GoldLight else Color(0xFFBAE6FD),
+                )
+            }
+        }
+        if (canKick) {
+            IconButton(onClick = onKick) {
+                Icon(
+                    Icons.Filled.Close,
+                    contentDescription = stringResource(R.string.kick_player),
+                    tint = LudoColors.RedLight,
+                )
             }
         }
     }
 }
 
-// =================================================================== Join Screen
+// =================================================================== 3D Wi-Fi & Bluetooth Connection Screen
 
 @Composable
 fun JoinScreen(vm: GameViewModel, onScanBt: () -> Unit) {
-    val palette = LocalBoardPalette.current
     val wifi = vm.transportKind == TransportKind.WIFI
     ScreenScaffold(
         stringResource(if (wifi) R.string.join_title_wifi else R.string.join_title_bt),
@@ -957,205 +1251,312 @@ fun JoinScreen(vm: GameViewModel, onScanBt: () -> Unit) {
             DisposableEffect(Unit) { onDispose { vm.stopDiscovery() } }
         }
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (vm.connecting) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(10.dp))
-                    Text(stringResource(R.string.connecting), color = palette.textPrimary)
+                Royal3DPanel(modifier = Modifier.fillMaxWidth()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp, color = LudoColors.GoldLight)
+                        Spacer(Modifier.width(12.dp))
+                        OutlinedGameText(text = stringResource(R.string.connecting), fontSize = 15.sp)
+                    }
                 }
             }
-            if (wifi) WifiJoin(vm) else BtJoin(vm, onScanBt)
+            if (wifi) WifiJoin3D(vm) else BtJoin3D(vm, onScanBt)
         }
     }
 }
 
 @Composable
-private fun WifiJoin(vm: GameViewModel) {
-    val palette = LocalBoardPalette.current
+private fun WifiJoin3D(vm: GameViewModel) {
+    val bengaliDigits = isBanglaLocale()
     val pinReady = vm.joinPin.length == 4
 
     if (vm.reconnectTarget != null) {
-        ReconnectMatchBanner(vm = vm)
+        ReconnectMatchBanner(vm = vm, bengaliDigits = bengaliDigits)
     }
 
-    Text(stringResource(R.string.join_wifi_help), color = palette.textSecondary, fontSize = 13.5.sp)
+    Royal3DPanel(modifier = Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.join_wifi_help), color = Color(0xFFBAE6FD), fontSize = 13.sp, lineHeight = 18.sp)
+        Spacer(Modifier.height(10.dp))
 
-    OutlinedTextField(
-        value = vm.joinPin,
-        onValueChange = vm::updateJoinPin,
-        label = { Text(stringResource(R.string.enter_pin_label)) },
-        placeholder = { Text("0000") },
-        leadingIcon = { Icon(Icons.Filled.Lock, null, tint = palette.accentGold) },
-        supportingText = {
-            if (!pinReady) {
-                Text(stringResource(R.string.pin_required_hint), fontSize = 11.5.sp)
-            }
-        },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-        modifier = Modifier.fillMaxWidth(),
-    )
-
-    val gateway = remember { vm.hotspotGateway() }
-    if (gateway != null) {
-        Button(
-            onClick = { vm.joinLan(gateway) },
-            enabled = !vm.connecting && pinReady,
-            modifier = Modifier.fillMaxWidth(),
+        // 4 Visual 3D Golden PIN Slots
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
         ) {
-            Icon(Icons.Filled.WifiTethering, null)
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.join_hotspot_owner, gateway))
-        }
-    }
-    Text(stringResource(R.string.found_games), fontWeight = FontWeight.Bold, color = palette.textPrimary)
-    if (vm.foundLan.isEmpty()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.searching), color = palette.textSecondary)
-        }
-    }
-    vm.foundLan.forEach { h ->
-        Card(
-            Modifier.fillMaxWidth().clickable(enabled = !vm.connecting) { vm.joinLan(h.host, h.port) },
-            colors = CardDefaults.cardColors(containerColor = palette.cardBg),
-            border = BorderStroke(1.dp, palette.cardBorder),
-        ) {
-            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Groups, null, tint = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(h.name, fontWeight = FontWeight.Bold, color = palette.textPrimary)
-                    Text(h.host, color = palette.textSecondary, fontSize = 13.sp)
+            val localizedPin = vm.joinPin.toLocalizedDigits(bengaliDigits)
+            for (idx in 0 until 4) {
+                val ch = localizedPin.getOrNull(idx)?.toString() ?: "•"
+                val filled = idx < vm.joinPin.length
+                Box(
+                    Modifier
+                        .size(48.dp, 54.dp)
+                        .shadow(4.dp, RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF061336))
+                        .border(2.dp, if (filled) LudoColors.GoldLight else Color(0xFF3B82F6), RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    OutlinedGameText(
+                        text = ch,
+                        fontSize = 22.sp,
+                        fillColor = if (filled) Color(0xFFFFF59D) else Color(0xFF475569),
+                    )
                 }
-                Icon(
-                    Icons.Filled.Lock,
-                    null,
-                    tint = if (pinReady) LudoColors.Green else palette.textSecondary,
-                    modifier = Modifier.size(18.dp),
-                )
             }
         }
+
+        Spacer(Modifier.height(10.dp))
+        OutlinedTextField(
+            value = vm.joinPin,
+            onValueChange = vm::updateJoinPin,
+            label = { Text(stringResource(R.string.enter_pin_label)) },
+            placeholder = { Text("০০০০".toLocalizedDigits(bengaliDigits)) },
+            leadingIcon = { Icon(Icons.Filled.Lock, null, tint = LudoColors.GoldLight) },
+            supportingText = {
+                if (!pinReady) {
+                    Text(stringResource(R.string.pin_required_hint), fontSize = 11.5.sp, color = Color(0xFFFDE047))
+                }
+            },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            colors = royalTextFieldColors(),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        val gateway = remember { vm.hotspotGateway() }
+        if (gateway != null) {
+            Spacer(Modifier.height(8.dp))
+            Glossy3DButton(
+                text = stringResource(R.string.join_hotspot_owner, gateway.toLocalizedDigits(bengaliDigits)),
+                onClick = { vm.joinLan(gateway) },
+                enabled = !vm.connecting && pinReady,
+                modifier = Modifier.fillMaxWidth(),
+                topColor = Color(0xFFFB923C),
+                bottomColor = Color(0xFFEA580C),
+                lipColor = Color(0xFF9A3412),
+                borderColor = Color(0xFFFED7AA),
+                textOutlineColor = Color(0xFF431407),
+            )
+        }
     }
-    HorizontalDivider(Modifier.padding(vertical = 6.dp))
-    var ip by rememberSaveable { mutableStateOf("") }
-    OutlinedTextField(
-        value = ip,
-        onValueChange = { ip = it },
-        label = { Text(stringResource(R.string.manual_ip)) },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-        modifier = Modifier.fillMaxWidth(),
-    )
-    Button(
-        onClick = { vm.joinLan(ip) },
-        enabled = ip.isNotBlank() && pinReady && !vm.connecting,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(stringResource(R.string.connect))
+
+    Royal3DPanel(modifier = Modifier.fillMaxWidth(), borderColor = Color(0xFF38BDF8)) {
+        OutlinedGameText(
+            text = stringResource(R.string.found_games),
+            fontSize = 15.sp,
+            fillColor = Color(0xFFFFF59D),
+            textAlign = TextAlign.Start,
+        )
+        Spacer(Modifier.height(8.dp))
+        if (vm.foundLan.isEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color(0xFF38BDF8))
+                Spacer(Modifier.width(10.dp))
+                Text(stringResource(R.string.searching), color = Color(0xFFBAE6FD), fontSize = 13.sp)
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            vm.foundLan.forEach { h ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF061336))
+                        .border(1.5.dp, if (pinReady) LudoColors.Gold else Color(0xFF3B82F6), RoundedCornerShape(14.dp))
+                        .clickable(enabled = !vm.connecting) { vm.joinLan(h.host, h.port) }
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Filled.Groups, null, tint = Color(0xFF38BDF8), modifier = Modifier.size(26.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(h.name, fontWeight = FontWeight.ExtraBold, color = Color.White, fontSize = 15.sp)
+                        Text(h.host.toLocalizedDigits(bengaliDigits), color = Color(0xFFBAE6FD), fontSize = 12.5.sp)
+                    }
+                    Icon(
+                        Icons.Filled.Lock,
+                        null,
+                        tint = if (pinReady) Color(0xFF4ADE80) else Color(0xFF94A3B8),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
+        Spacer(Modifier.height(10.dp))
+        var ip by rememberSaveable { mutableStateOf("") }
+        OutlinedTextField(
+            value = ip,
+            onValueChange = { ip = it },
+            label = { Text(stringResource(R.string.manual_ip)) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            colors = royalTextFieldColors(),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(10.dp))
+        Glossy3DButton(
+            text = stringResource(R.string.connect),
+            onClick = { vm.joinLan(ip) },
+            enabled = ip.isNotBlank() && pinReady && !vm.connecting,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 
 @Composable
-private fun BtJoin(vm: GameViewModel, onScan: () -> Unit) {
+private fun BtJoin3D(vm: GameViewModel, onScan: () -> Unit) {
     val context = LocalContext.current
-    val palette = LocalBoardPalette.current
 
     LaunchedEffect(Unit) {
         vm.refreshBtEnvironmentState()
     }
 
-    Text(stringResource(R.string.bt_help), color = palette.textSecondary, fontSize = 13.5.sp)
+    Royal3DPanel(modifier = Modifier.fillMaxWidth(), borderColor = Color(0xFFA78BFA)) {
+        Text(stringResource(R.string.bt_help), color = Color(0xFFDDD6FE), fontSize = 13.sp, lineHeight = 18.sp)
 
-    if (vm.btLocationOffWarning) {
-        Card(
-            colors = CardDefaults.cardColors(containerColor = LudoColors.Red.copy(alpha = 0.13f)),
-            border = BorderStroke(1.5.dp, LudoColors.Red.copy(alpha = 0.75f)),
-            shape = RoundedCornerShape(14.dp),
-        ) {
-            Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (vm.btLocationOffWarning) {
+            Spacer(Modifier.height(10.dp))
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xFF450A0A))
+                    .border(1.5.dp, Color(0xFFFB7185), RoundedCornerShape(14.dp))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.LocationOff, null, tint = LudoColors.Red, modifier = Modifier.size(22.dp))
+                    Icon(Icons.Filled.LocationOff, null, tint = Color(0xFFFDA4AF), modifier = Modifier.size(22.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(
                         stringResource(R.string.bt_location_off_warning),
-                        color = palette.textPrimary,
+                        color = Color.White,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         lineHeight = 17.sp,
                     )
                 }
-                OutlinedButton(
+                Glossy3DButton(
+                    text = stringResource(R.string.open_location_settings),
                     onClick = {
                         try {
                             context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
                         } catch (_: Exception) {}
                     },
+                    topColor = Color(0xFFFB7185),
+                    bottomColor = Color(0xFFE11D48),
+                    lipColor = Color(0xFF881337),
+                    borderColor = Color(0xFFFECDD3),
+                    textOutlineColor = Color(0xFF4C0519),
+                    height = 42.dp,
+                    fontSize = 13.5.sp,
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                ) {
-                    Text(stringResource(R.string.open_location_settings), fontWeight = FontWeight.Bold)
-                }
+                )
             }
         }
-    }
 
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(stringResource(R.string.bt_devices), fontWeight = FontWeight.Bold, color = palette.textPrimary, modifier = Modifier.weight(1f))
-        TextButton(onClick = onScan) { Text(stringResource(R.string.scan)) }
-    }
-    if (vm.btScanning) {
+        Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.bt_scanning), color = palette.textSecondary, fontSize = 12.5.sp)
+            OutlinedGameText(
+                text = stringResource(R.string.bt_devices),
+                fontSize = 15.sp,
+                fillColor = Color(0xFFFFF59D),
+                textAlign = TextAlign.Start,
+                modifier = Modifier.weight(1f),
+            )
+            Glossy3DButton(
+                text = stringResource(R.string.scan),
+                onClick = onScan,
+                topColor = Color(0xFFA78BFA),
+                bottomColor = Color(0xFF7C3AED),
+                lipColor = Color(0xFF4C1D95),
+                borderColor = Color(0xFFDDD6FE),
+                textOutlineColor = Color(0xFF2E1065),
+                height = 38.dp,
+                fontSize = 13.sp,
+                cornerRadius = 12.dp,
+                modifier = Modifier.width(126.dp),
+            )
         }
-    }
-    vm.foundBt.forEach { d ->
-        Card(
-            Modifier.fillMaxWidth().clickable(enabled = !vm.connecting) { vm.joinBt(d.address) },
-            colors = CardDefaults.cardColors(containerColor = palette.cardBg),
-            border = BorderStroke(1.dp, palette.cardBorder),
-        ) {
-            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Bluetooth, null, tint = LudoColors.Blue)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(d.name, fontWeight = FontWeight.Bold, color = palette.textPrimary)
-                    Text(d.address, color = palette.textSecondary, fontSize = 12.sp)
+
+        if (vm.btScanning) {
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color(0xFFC4B5FD))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.bt_scanning), color = Color(0xFFDDD6FE), fontSize = 12.5.sp)
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            vm.foundBt.forEach { d ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF061336))
+                        .border(1.5.dp, Color(0xFFA78BFA), RoundedCornerShape(14.dp))
+                        .clickable(enabled = !vm.connecting) { vm.joinBt(d.address) }
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Filled.Bluetooth, null, tint = Color(0xFF60A5FA), modifier = Modifier.size(24.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(d.name, fontWeight = FontWeight.ExtraBold, color = Color.White, fontSize = 14.5.sp)
+                        Text(d.address, color = Color(0xFFBAE6FD), fontSize = 12.sp)
+                    }
+                    if (d.paired) {
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(Color(0xFF1E3A8A))
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                        ) {
+                            Text(stringResource(R.string.paired), color = Color(0xFFBAE6FD), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
                 }
-                if (d.paired) Text(stringResource(R.string.paired), color = palette.textSecondary, fontSize = 12.sp)
             }
         }
     }
 }
 
-// =================================================================== Adaptive Responsive 4-Corner Game Arena (Pillar 2, 3, 4)
+// =================================================================== Premium 3D 4-Corner Game Arena (Reference 2 Style)
 
 @Composable
 fun GameScreen(vm: GameViewModel, onLeaveRequest: () -> Unit) {
     val state = vm.game ?: return
     val seats = vm.gameSeats
+    val bengaliDigits = isBanglaLocale()
     var showChatSheet by remember { mutableStateOf(false) }
     var showHostPlayersDialog by remember { mutableStateOf(false) }
+    var showPauseDialog by remember { mutableStateOf(false) }
 
     fun nameOf(i: Int) = seats.getOrNull(i)?.name ?: state.players.getOrNull(i)?.name ?: "?"
 
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .padding(horizontal = 6.dp, vertical = 4.dp),
     ) {
         val isLandscapeWide = maxWidth > maxHeight * 1.12f
-        val isCompact = if (isLandscapeWide) maxHeight < 420.dp else (maxHeight < 690.dp || maxWidth < 350.dp)
+        val isCompact = if (isLandscapeWide) maxHeight < 420.dp else (maxHeight < 700.dp || maxWidth < 360.dp)
 
         if (isLandscapeWide) {
-            // Side-by-side Adaptive Arena for Landscape Phones, Unfolded Wide Foldables & Landscape Tablets
-            val boardSide = minOf(maxHeight - 8.dp, (maxWidth - 20.dp) * 0.54f, 640.dp).coerceAtLeast(160.dp)
+            val boardSide = minOf(maxHeight - 8.dp, (maxWidth - 20.dp) * 0.55f, 650.dp).coerceAtLeast(160.dp)
             Row(
                 Modifier.fillMaxSize(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
@@ -1175,36 +1576,38 @@ fun GameScreen(vm: GameViewModel, onLeaveRequest: () -> Unit) {
                         .fillMaxHeight(),
                     verticalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    GameTopBar(
+                    GameTopCrestBar3D(
                         vm = vm,
                         compact = isCompact,
-                        onLeaveRequest = onLeaveRequest,
+                        bengaliDigits = bengaliDigits,
+                        onOpenPause = { showPauseDialog = true },
                         onOpenChat = { showChatSheet = true },
                         onOpenHostPlayers = { showHostPlayersDialog = true },
                     )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CornerPlayerPod(PlayerColor.RED, state, vm, compact = isCompact, modifier = Modifier.weight(1f))
-                        CornerPlayerPod(PlayerColor.GREEN, state, vm, compact = isCompact, modifier = Modifier.weight(1f))
+                        CornerPlayerPod3D(PlayerColor.RED, state, vm, bengaliDigits, compact = isCompact, modifier = Modifier.weight(1f))
+                        CornerPlayerPod3D(PlayerColor.GREEN, state, vm, bengaliDigits, compact = isCompact, modifier = Modifier.weight(1f))
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CornerPlayerPod(PlayerColor.BLUE, state, vm, compact = isCompact, modifier = Modifier.weight(1f))
-                        CornerPlayerPod(PlayerColor.YELLOW, state, vm, compact = isCompact, modifier = Modifier.weight(1f))
+                        CornerPlayerPod3D(PlayerColor.BLUE, state, vm, bengaliDigits, compact = isCompact, modifier = Modifier.weight(1f))
+                        CornerPlayerPod3D(PlayerColor.YELLOW, state, vm, bengaliDigits, compact = isCompact, modifier = Modifier.weight(1f))
                     }
-                    GameControlDock(
+                    GameControlDock3D(
                         state = state,
                         seats = seats,
                         vm = vm,
+                        bengaliDigits = bengaliDigits,
                         compact = isCompact,
                         nameOf = ::nameOf,
                     )
                 }
             }
         } else {
-            // Adaptive Portrait / Square Foldable / Portrait Tablet Arena (guaranteed zero vertical overflow!)
-            val reservedVertical = if (isCompact) 222.dp else 258.dp
+            // Portrait Phone / Foldable / Tablet: maximize 3D LudoBoard width while keeping all 4 Gold Player Pods & Control Dock visible
+            val reservedVertical = if (isCompact) 232.dp else 266.dp
             val boardSide = minOf(
-                maxWidth - 4.dp,
-                (maxHeight - reservedVertical).coerceAtLeast(170.dp),
+                maxWidth - 2.dp,
+                (maxHeight - reservedVertical).coerceAtLeast(180.dp),
                 600.dp,
             )
             val arenaWidth = maxOf(boardSide, minOf(maxWidth, 560.dp))
@@ -1217,17 +1620,18 @@ fun GameScreen(vm: GameViewModel, onLeaveRequest: () -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
-                GameTopBar(
+                GameTopCrestBar3D(
                     vm = vm,
                     compact = isCompact,
-                    onLeaveRequest = onLeaveRequest,
+                    bengaliDigits = bengaliDigits,
+                    onOpenPause = { showPauseDialog = true },
                     onOpenChat = { showChatSheet = true },
                     onOpenHostPlayers = { showHostPlayersDialog = true },
                 )
 
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CornerPlayerPod(PlayerColor.RED, state, vm, compact = isCompact, modifier = Modifier.weight(1f))
-                    CornerPlayerPod(PlayerColor.GREEN, state, vm, compact = isCompact, modifier = Modifier.weight(1f))
+                    CornerPlayerPod3D(PlayerColor.RED, state, vm, bengaliDigits, compact = isCompact, modifier = Modifier.weight(1f))
+                    CornerPlayerPod3D(PlayerColor.GREEN, state, vm, bengaliDigits, compact = isCompact, modifier = Modifier.weight(1f))
                 }
 
                 LudoBoard(
@@ -1239,14 +1643,15 @@ fun GameScreen(vm: GameViewModel, onLeaveRequest: () -> Unit) {
                 )
 
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CornerPlayerPod(PlayerColor.BLUE, state, vm, compact = isCompact, modifier = Modifier.weight(1f))
-                    CornerPlayerPod(PlayerColor.YELLOW, state, vm, compact = isCompact, modifier = Modifier.weight(1f))
+                    CornerPlayerPod3D(PlayerColor.BLUE, state, vm, bengaliDigits, compact = isCompact, modifier = Modifier.weight(1f))
+                    CornerPlayerPod3D(PlayerColor.YELLOW, state, vm, bengaliDigits, compact = isCompact, modifier = Modifier.weight(1f))
                 }
 
-                GameControlDock(
+                GameControlDock3D(
                     state = state,
                     seats = seats,
                     vm = vm,
+                    bengaliDigits = bengaliDigits,
                     compact = isCompact,
                     nameOf = ::nameOf,
                 )
@@ -1254,8 +1659,23 @@ fun GameScreen(vm: GameViewModel, onLeaveRequest: () -> Unit) {
         }
     }
 
+    if (showPauseDialog) {
+        PauseMenu3DDialog(
+            vm = vm,
+            onResume = { showPauseDialog = false },
+            onRules = {
+                showPauseDialog = false
+                vm.openRules()
+            },
+            onQuitToHome = {
+                showPauseDialog = false
+                onLeaveRequest()
+            },
+        )
+    }
+
     if (showChatSheet) {
-        QuickChatDialog(
+        QuickChat3DDialog(
             teamPlay = vm.rules.teamPlay,
             onSend = { emoji, text ->
                 vm.sendReaction(emoji, text)
@@ -1266,40 +1686,48 @@ fun GameScreen(vm: GameViewModel, onLeaveRequest: () -> Unit) {
     }
 
     if (showHostPlayersDialog && vm.mode == Mode.HOST) {
-        AlertDialog(
-            onDismissRequest = { showHostPlayersDialog = false },
-            title = { Text(stringResource(R.string.connected_players_title), fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (vm.transportKind == TransportKind.WIFI && vm.roomPin.isNotEmpty()) {
-                        Text(
-                            "${stringResource(R.string.room_pin_label)}: ${vm.roomPin}",
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 15.sp,
-                        )
-                    }
-                    ConnectedPlayerListSection(
-                        players = vm.connectedPlayers,
-                        onKick = { cid ->
-                            vm.kickPlayer(cid)
-                            if (vm.connectedPlayers.isEmpty()) showHostPlayersDialog = false
-                        },
+        Dialog(onDismissRequest = { showHostPlayersDialog = false }) {
+            Royal3DPanel(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
+                OutlinedGameText(
+                    text = stringResource(R.string.connected_players_title),
+                    fontSize = 18.sp,
+                    fillColor = Color(0xFFFFF59D),
+                    textAlign = TextAlign.Start,
+                )
+                Spacer(Modifier.height(10.dp))
+                if (vm.transportKind == TransportKind.WIFI && vm.roomPin.isNotEmpty()) {
+                    Text(
+                        "${stringResource(R.string.room_pin_label)}: ${vm.roomPin.toLocalizedDigits(bengaliDigits)}",
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 15.sp,
+                        color = LudoColors.GoldLight,
                     )
+                    Spacer(Modifier.height(8.dp))
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { showHostPlayersDialog = false }) {
-                    Text(stringResource(R.string.cancel))
-                }
-            },
-        )
+                ConnectedPlayerListSection(
+                    players = vm.connectedPlayers,
+                    onKick = { cid ->
+                        vm.kickPlayer(cid)
+                        if (vm.connectedPlayers.isEmpty()) showHostPlayersDialog = false
+                    },
+                )
+                Spacer(Modifier.height(12.dp))
+                Glossy3DButton(
+                    text = stringResource(R.string.cancel),
+                    onClick = { showHostPlayersDialog = false },
+                    modifier = Modifier.fillMaxWidth(),
+                    height = 44.dp,
+                )
+            }
+        }
     }
 
     if (state.phase == Phase.OVER) {
-        VictoryPodiumDialog(
+        VictoryPodium3DDialog(
             state = state,
             seats = seats,
             teamPlay = vm.rules.teamPlay,
+            bengaliDigits = bengaliDigits,
             nameOf = ::nameOf,
             canRematch = vm.mode != Mode.CLIENT,
             onRematch = vm::rematch,
@@ -1309,84 +1737,303 @@ fun GameScreen(vm: GameViewModel, onLeaveRequest: () -> Unit) {
 }
 
 @Composable
-private fun GameTopBar(
+private fun GameTopCrestBar3D(
     vm: GameViewModel,
     compact: Boolean,
-    onLeaveRequest: () -> Unit,
+    bengaliDigits: Boolean,
+    onOpenPause: () -> Unit,
     onOpenChat: () -> Unit,
     onOpenHostPlayers: () -> Unit = {},
 ) {
-    val palette = LocalBoardPalette.current
-    val btnSize = if (compact) 36.dp else 42.dp
+    val btnSize = if (compact) 35.dp else 39.dp
     Row(
-        Modifier.fillMaxWidth(),
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Brush.verticalGradient(listOf(Color(0xFF17439E), Color(0xFF0A2158))))
+            .border(1.4.dp, Brush.horizontalGradient(listOf(LudoColors.GoldDeep, LudoColors.GoldLight, LudoColors.GoldDeep)), RoundedCornerShape(16.dp))
+            .padding(horizontal = 8.dp, vertical = if (compact) 4.dp else 5.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        IconButton(onClick = onLeaveRequest, modifier = Modifier.size(btnSize)) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), tint = palette.textPrimary)
-        }
+        Glossy3DSquareIconButton(
+            kind = QuickIconKind.PAUSE,
+            contentDescription = stringResource(R.string.pause_menu_title),
+            onClick = onOpenPause,
+            size = btnSize,
+        )
+
         Column(Modifier.weight(1f)) {
-            Text(
-                stringResource(R.string.app_name),
-                fontWeight = FontWeight.ExtraBold,
-                fontSize = if (compact) 15.sp else 17.sp,
-                color = palette.textPrimary,
+            OutlinedGameText(
+                text = stringResource(R.string.app_name),
+                fontSize = if (compact) 13.5.sp else 15.sp,
+                fillColor = Color(0xFFFFF59D),
+                outlineWidthPx = 4.5f,
+                textAlign = TextAlign.Start,
                 maxLines = 1,
             )
             val modeBadge = buildList {
-                if (vm.rules.teamPlay) add("2v2")
-                if (vm.rules.quickMode) add("Quick")
-                if (vm.rules.turnTimerSeconds > 0) add("${vm.rules.turnTimerSeconds}s")
+                if (vm.rules.teamPlay) add("2v2".toLocalizedDigits(bengaliDigits))
+                if (vm.rules.quickMode) add(stringResource(R.string.nav_quick))
+                if (vm.rules.turnTimerSeconds > 0) {
+                    add(stringResource(R.string.timer_seconds, vm.rules.turnTimerSeconds).toLocalizedDigits(bengaliDigits))
+                }
             }.joinToString(" · ")
             if (modeBadge.isNotEmpty()) {
-                Text(modeBadge, fontSize = 10.5.sp, color = palette.accentGold, fontWeight = FontWeight.SemiBold, lineHeight = 12.sp)
+                Text(
+                    modeBadge,
+                    fontSize = 10.sp,
+                    color = Color(0xFFBAE6FD),
+                    fontWeight = FontWeight.Bold,
+                    lineHeight = 11.sp,
+                    maxLines = 1,
+                )
             }
         }
+
         if (vm.mode == Mode.HOST && vm.connectedPlayers.isNotEmpty()) {
-            IconButton(onClick = onOpenHostPlayers, modifier = Modifier.size(btnSize)) {
-                Icon(Icons.Filled.Groups, stringResource(R.string.connected_players_title), tint = LudoColors.Blue)
-            }
-        }
-        if (vm.mode == Mode.LOCAL && vm.canUndo) {
-            IconButton(onClick = vm::undoLastMove, modifier = Modifier.size(btnSize)) {
-                Icon(Icons.AutoMirrored.Filled.Undo, stringResource(R.string.undo_move), tint = palette.accentGold)
-            }
-        }
-        IconButton(onClick = vm::cycleBoardSkin, modifier = Modifier.size(btnSize)) {
-            Icon(Icons.Filled.Palette, stringResource(R.string.board_skin_label), tint = palette.textPrimary)
-        }
-        IconButton(onClick = vm::toggleSoundQuick, modifier = Modifier.size(btnSize)) {
-            Icon(
-                if (vm.soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                stringResource(R.string.sound_effects),
-                tint = palette.textPrimary,
+            Glossy3DSquareIconButton(
+                kind = QuickIconKind.PLAYERS,
+                contentDescription = stringResource(R.string.connected_players_title),
+                onClick = onOpenHostPlayers,
+                size = btnSize,
             )
         }
-        IconButton(onClick = onOpenChat, modifier = Modifier.size(btnSize)) {
-            Icon(Icons.Filled.ChatBubbleOutline, stringResource(R.string.quick_chat), tint = palette.textPrimary)
+        if (vm.mode == Mode.LOCAL && vm.canUndo) {
+            Glossy3DSquareIconButton(
+                kind = QuickIconKind.UNDO,
+                contentDescription = stringResource(R.string.undo_move),
+                onClick = vm::undoLastMove,
+                size = btnSize,
+            )
         }
-        IconButton(onClick = vm::openRules, modifier = Modifier.size(btnSize)) {
-            Icon(Icons.AutoMirrored.Filled.MenuBook, stringResource(R.string.rules), tint = palette.textPrimary)
+        Glossy3DSquareIconButton(
+            kind = QuickIconKind.THEME_WHEEL,
+            contentDescription = stringResource(R.string.board_skin_label),
+            onClick = vm::cycleBoardSkin,
+            size = btnSize,
+        )
+        Glossy3DSquareIconButton(
+            kind = if (vm.soundEnabled) QuickIconKind.SOUND_ON else QuickIconKind.SOUND_OFF,
+            contentDescription = stringResource(R.string.sound_effects),
+            onClick = vm::toggleSoundQuick,
+            size = btnSize,
+        )
+        Glossy3DSquareIconButton(
+            kind = QuickIconKind.CHAT,
+            contentDescription = stringResource(R.string.quick_chat),
+            onClick = onOpenChat,
+            size = btnSize,
+        )
+    }
+}
+
+/**
+ * Reference 2 Style Gold-Trimmed 3D Corner Player Pod with Framed Avatar, Token Progress Orbs,
+ * Integrated 3D Dice Bay, Crown/Capture Counter & Turn Timer!
+ */
+@Composable
+private fun CornerPlayerPod3D(
+    cornerColor: PlayerColor,
+    state: GameState,
+    vm: GameViewModel,
+    bengaliDigits: Boolean,
+    compact: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val playerIdx = state.players.indexOfFirst { it.color == cornerColor }
+    val emptyHeight: Dp = if (compact) 48.dp else 56.dp
+    val podShape = RoundedCornerShape(15.dp)
+
+    if (playerIdx < 0) {
+        Box(
+            modifier
+                .height(emptyHeight)
+                .clip(podShape)
+                .background(Color(0xFF081B4B).copy(alpha = 0.45f))
+                .border(1.2.dp, LudoColors.GoldDeep.copy(alpha = 0.35f), podShape),
+        )
+        return
+    }
+
+    val p = state.players[playerIdx]
+    val seat = vm.gameSeats.getOrNull(playerIdx)
+    val isCurrent = playerIdx == state.current && state.phase != Phase.OVER
+    val isPartnerTurn = vm.rules.teamPlay && !isCurrent && state.phase != Phase.OVER &&
+        p.color.teamId == state.currentPlayer.color.teamId
+    val bubble = vm.chatBubbles[cornerColor]
+
+    val bgBrush = when {
+        isCurrent -> Brush.verticalGradient(listOf(Color(0xFF1E56C8), Color(0xFF103282)))
+        isPartnerTurn -> Brush.verticalGradient(listOf(Color(0xFF163F99), Color(0xFF0C2563)))
+        else -> Brush.verticalGradient(listOf(Color(0xFF112F75), Color(0xFF081A48)))
+    }
+    val borderBrush = when {
+        isCurrent -> Brush.verticalGradient(listOf(Color(0xFF86EFAC), LudoColors.GoldLight, Color(0xFF22C55E)))
+        isPartnerTurn -> Brush.verticalGradient(listOf(LudoColors.GoldLight, LudoColors.Gold))
+        else -> Brush.verticalGradient(listOf(LudoColors.Gold, LudoColors.GoldDeep))
+    }
+
+    Box(modifier) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .shadow(if (isCurrent) 8.dp else 4.dp, podShape)
+                .clip(podShape)
+                .background(bgBrush)
+                .border(width = if (isCurrent) 2.6.dp else 1.6.dp, brush = borderBrush, shape = podShape)
+                .padding(horizontal = 7.dp, vertical = if (compact) 4.dp else 5.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // Framed 3D Avatar Square (Reference 2 style)
+                Box(
+                    Modifier
+                        .size(if (compact) 32.dp else 36.dp)
+                        .shadow(3.dp, RoundedCornerShape(9.dp))
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(Brush.verticalGradient(listOf(cornerColor.uiLight, cornerColor.uiDark)))
+                        .border(1.8.dp, Color.White, RoundedCornerShape(9.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(seat?.avatar ?: "🎲", fontSize = if (compact) 15.sp else 17.sp)
+                }
+
+                Spacer(Modifier.width(6.dp))
+
+                Column(Modifier.weight(1f)) {
+                    OutlinedGameText(
+                        text = (seat?.name ?: p.name) + if (vm.mode != Mode.LOCAL && vm.canControl(playerIdx)) " ★" else "",
+                        fontSize = if (compact) 11.sp else 12.sp,
+                        fillColor = if (isCurrent) Color(0xFFFFF59D) else Color.White,
+                        outlineWidthPx = 3.5f,
+                        textAlign = TextAlign.Start,
+                        maxLines = 1,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        // 4 Glossy 3D Token Status Dots
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.5.dp)) {
+                            p.tokens.forEach { rel ->
+                                val dotCol = when (rel) {
+                                    Board.FINISH -> LudoColors.GoldLight
+                                    Board.YARD -> Color(0xFF1E3A8A)
+                                    else -> cornerColor.uiLight
+                                }
+                                Box(
+                                    Modifier
+                                        .size(if (compact) 6.5.dp else 7.5.dp)
+                                        .clip(CircleShape)
+                                        .background(dotCol)
+                                        .border(0.9.dp, Color.White.copy(alpha = 0.85f), CircleShape),
+                                )
+                            }
+                        }
+                        if (p.captures > 0) {
+                            Text(
+                                "👑${p.captures.formatLocalized(bengaliDigits)}",
+                                fontSize = 9.5.sp,
+                                color = LudoColors.GoldLight,
+                                fontWeight = FontWeight.ExtraBold,
+                                lineHeight = 10.sp,
+                            )
+                        } else if (vm.rules.teamPlay) {
+                            TeamLinkBadge(
+                                color = cornerColor,
+                                label = stringResource(if (p.color.teamId == 0) R.string.team_short_a else R.string.team_short_b),
+                                highlighted = isCurrent || isPartnerTurn,
+                            )
+                        }
+                    }
+                }
+
+                // Integrated Recessed 3D Dice Bay inside the Player Pod (Reference 2 signature element!)
+                val podDiceSize = if (compact) 34.dp else 38.dp
+                if (isCurrent) {
+                    Dice(
+                        value = state.dice,
+                        rollId = state.rollId,
+                        color = cornerColor.ui,
+                        enabled = vm.isMyTurn && state.phase == Phase.ROLL,
+                        onClick = vm::onRollClicked,
+                        size = podDiceSize,
+                    )
+                } else {
+                    Box(
+                        Modifier
+                            .size(podDiceSize)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(Color(0xFF050E29))
+                            .border(1.dp, Color(0xFF1E3A8A), RoundedCornerShape(9.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            Modifier
+                                .size(podDiceSize * 0.42f)
+                                .clip(CircleShape)
+                                .background(cornerColor.ui.copy(alpha = 0.35f)),
+                        )
+                    }
+                }
+            }
+
+            if (isCurrent && vm.turnTimer.active) {
+                TurnCountdownBar3D(
+                    timer = vm.turnTimer,
+                    bengaliDigits = bengaliDigits,
+                    accentColor = Color(0xFF4ADE80),
+                    trackColor = Color(0xFF050E29),
+                )
+            }
+        }
+
+        // Comic Speech Bubble Overlay
+        AnimatedVisibility(
+            visible = bubble != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(2.dp),
+        ) {
+            if (bubble != null) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = Color.White,
+                    border = BorderStroke(1.5.dp, LudoColors.GoldDeep),
+                    shadowElevation = 6.dp,
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 9.dp, vertical = 3.5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (bubble.emoji.isNotEmpty()) Text(bubble.emoji, fontSize = 14.sp)
+                        if (bubble.text.isNotEmpty()) {
+                            Text(bubble.text, color = Color(0xFF0F172A), fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                        }
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun GameControlDock(
+private fun GameControlDock3D(
     state: GameState,
     seats: List<Seat>,
     vm: GameViewModel,
+    bengaliDigits: Boolean,
     compact: Boolean,
     nameOf: (Int) -> String,
 ) {
-    val palette = LocalBoardPalette.current
     val ev = state.lastEvent
     val eventText = when (ev.type) {
         EventType.CAPTURED -> stringResource(R.string.ev_captured, nameOf(ev.player), nameOf(ev.victim))
         EventType.REACHED_HOME -> stringResource(R.string.ev_home, nameOf(ev.player))
         EventType.RELEASED -> stringResource(R.string.ev_released, nameOf(ev.player))
         EventType.PLAYER_FINISHED -> stringResource(R.string.ev_finished, nameOf(ev.player))
-        EventType.NO_MOVE -> stringResource(R.string.ev_no_move, nameOf(ev.player), ev.dice)
+        EventType.NO_MOVE -> stringResource(R.string.ev_no_move, nameOf(ev.player), ev.dice).toLocalizedDigits(bengaliDigits)
         EventType.THREE_SIXES -> stringResource(R.string.ev_three_sixes, nameOf(ev.player))
         else -> null
     }
@@ -1401,86 +2048,86 @@ private fun GameControlDock(
         else -> stringResource(R.string.waiting_for, nameOf(state.current))
     }
 
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = palette.cardBg),
-        border = BorderStroke(1.5.dp, state.currentPlayer.color.ui.copy(alpha = 0.65f)),
-        elevation = CardDefaults.cardElevation(4.dp),
+    val dockShape = RoundedCornerShape(18.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .shadow(8.dp, dockShape)
+            .clip(dockShape)
+            .background(Brush.verticalGradient(listOf(Color(0xFF153E90), Color(0xFF081B4B))))
+            .border(2.dp, Brush.horizontalGradient(listOf(LudoColors.Gold, state.currentPlayer.color.uiLight, LudoColors.Gold)), dockShape)
+            .padding(horizontal = if (compact) 10.dp else 12.dp, vertical = if (compact) 5.dp else 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = if (compact) 10.dp else 14.dp, vertical = if (compact) 6.dp else 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ColorDot(state.currentPlayer.color.ui, 13)
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ColorDot(state.currentPlayer.color.ui, 13)
+                OutlinedGameText(
+                    text = turnText,
+                    fontSize = if (compact) 13.sp else 14.5.sp,
+                    fillColor = Color(0xFFFFF59D),
+                    outlineWidthPx = 4f,
+                    textAlign = TextAlign.Start,
+                    maxLines = 1,
+                )
+                if (state.consecutiveSixes > 0) {
                     Text(
-                        turnText,
+                        "🔥${"6×${state.consecutiveSixes}".toLocalizedDigits(bengaliDigits)}",
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = if (compact) 13.5.sp else 15.sp,
-                        color = palette.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (state.consecutiveSixes > 0) {
-                        Text("🔥6×${state.consecutiveSixes}", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = LudoColors.Red)
-                    }
-                }
-                if (eventText != null) {
-                    Text(
-                        eventText,
-                        fontSize = if (compact) 11.sp else 12.sp,
-                        color = palette.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        color = Color(0xFFFB923C),
                     )
                 }
-                if (state.diceHistory.isNotEmpty()) {
-                    Spacer(Modifier.height(2.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(stringResource(R.string.dice_history), fontSize = 10.5.sp, color = palette.textSecondary)
-                        state.diceHistory.takeLast(6).forEach { d ->
-                            Box(
-                                Modifier
-                                    .size(if (compact) 17.dp else 19.dp)
-                                    .clip(RoundedCornerShape(5.dp))
-                                    .background(if (d == 6) LudoColors.Gold.copy(alpha = 0.25f) else palette.cardBorder.copy(alpha = 0.5f)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    "$d",
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (d == 6) palette.accentGold else palette.textPrimary,
-                                )
-                            }
+            }
+            if (eventText != null) {
+                Text(
+                    eventText,
+                    fontSize = if (compact) 10.5.sp else 11.5.sp,
+                    color = Color(0xFFBAE6FD),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (state.diceHistory.isNotEmpty()) {
+                Spacer(Modifier.height(2.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(stringResource(R.string.dice_history), fontSize = 10.sp, color = Color(0xFF93C5FD))
+                    state.diceHistory.takeLast(6).forEach { d ->
+                        Box(
+                            Modifier
+                                .size(if (compact) 16.dp else 18.dp)
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(if (d == 6) Color(0xFF78350F) else Color(0xFF061336))
+                                .border(1.dp, if (d == 6) LudoColors.GoldLight else Color(0xFF1D4ED8), RoundedCornerShape(5.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                d.formatLocalized(bengaliDigits),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (d == 6) Color(0xFFFFF59D) else Color.White,
+                            )
                         }
                     }
                 }
             }
-            Spacer(Modifier.width(8.dp))
-            Dice(
-                value = state.dice,
-                rollId = state.rollId,
-                color = state.players[if (state.phase == Phase.MOVE) state.current else ev.player.coerceAtLeast(0)].color.ui,
-                enabled = vm.isMyTurn && state.phase == Phase.ROLL,
-                onClick = vm::onRollClicked,
-                size = if (compact) 52.dp else 60.dp,
-            )
         }
+        Spacer(Modifier.width(8.dp))
+        Dice(
+            value = state.dice,
+            rollId = state.rollId,
+            color = state.players[if (state.phase == Phase.MOVE) state.current else ev.player.coerceAtLeast(0)].color.ui,
+            enabled = vm.isMyTurn && state.phase == Phase.ROLL,
+            onClick = vm::onRollClicked,
+            size = if (compact) 50.dp else 56.dp,
+        )
     }
 }
 
-/**
- * Draw-phase smooth progress indicator + 1-Hz `derivedStateOf` integer second countdown (Pillar 2).
- * Eliminates 100ms ViewModel polling and per-frame Compose recompositions.
- */
 @Composable
-private fun TurnCountdownBar(
+private fun TurnCountdownBar3D(
     timer: TurnTimerState,
+    bengaliDigits: Boolean,
     accentColor: Color,
     trackColor: Color,
 ) {
@@ -1490,8 +2137,7 @@ private fun TurnCountdownBar(
             animFrac.snapTo(0f)
             return@LaunchedEffect
         }
-        val startFrac = timer.initialFraction
-        animFrac.snapTo(startFrac)
+        animFrac.snapTo(timer.initialFraction)
         if (!timer.paused && timer.remainingAtStartMs > 0L) {
             animFrac.animateTo(
                 targetValue = 0f,
@@ -1500,24 +2146,25 @@ private fun TurnCountdownBar(
         }
     }
 
-    // Recomputes Text ONLY once per integer second change!
     val secondsLeft by remember(timer.totalMs) {
         derivedStateOf {
             ceil((animFrac.value * timer.totalMs) / 1000.0).toInt().coerceAtLeast(0)
         }
     }
     val urgent = secondsLeft in 1..5
-    val barColor = if (urgent) LudoColors.Red else accentColor
+    val barColor = if (urgent) LudoColors.RedLight else accentColor
 
     Row(
-        Modifier.fillMaxWidth().padding(top = 3.dp),
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Canvas(
             Modifier
                 .weight(1f)
-                .height(4.dp)
+                .height(4.5.dp)
                 .clip(RoundedCornerShape(50)),
         ) {
             val frac = animFrac.value.coerceIn(0f, 1f)
@@ -1532,163 +2179,84 @@ private fun TurnCountdownBar(
             }
         }
         Text(
-            text = "${secondsLeft}s",
+            text = stringResource(R.string.timer_seconds, secondsLeft).toLocalizedDigits(bengaliDigits),
             fontSize = 9.5.sp,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.ExtraBold,
             color = barColor,
             lineHeight = 10.sp,
         )
     }
 }
 
+// =================================================================== 3D Pause Menu, Quick Chat, Victory Podium & Leave Dialogs
+
 @Composable
-private fun CornerPlayerPod(
-    cornerColor: PlayerColor,
-    state: GameState,
+private fun PauseMenu3DDialog(
     vm: GameViewModel,
-    compact: Boolean = false,
-    modifier: Modifier = Modifier,
+    onResume: () -> Unit,
+    onRules: () -> Unit,
+    onQuitToHome: () -> Unit,
 ) {
-    val palette = LocalBoardPalette.current
-    val playerIdx = state.players.indexOfFirst { it.color == cornerColor }
-    val emptyHeight: Dp = if (compact) 46.dp else 54.dp
-    if (playerIdx < 0) {
-        Box(
-            modifier
-                .height(emptyHeight)
-                .clip(RoundedCornerShape(14.dp))
-                .background(palette.cardBg.copy(alpha = 0.35f))
-                .border(1.dp, palette.cardBorder.copy(alpha = 0.4f), RoundedCornerShape(14.dp)),
-        )
-        return
-    }
-
-    val p = state.players[playerIdx]
-    val seat = vm.gameSeats.getOrNull(playerIdx)
-    val isCurrent = playerIdx == state.current && state.phase != Phase.OVER
-    val isPartnerTurn = vm.rules.teamPlay && !isCurrent && state.phase != Phase.OVER &&
-        p.color.teamId == state.currentPlayer.color.teamId
-    val bubble = vm.chatBubbles[cornerColor]
-
-    Box(modifier) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(
-                    when {
-                        isCurrent -> cornerColor.ui.copy(alpha = if (palette.isDark) 0.28f else 0.16f)
-                        isPartnerTurn -> cornerColor.ui.copy(alpha = if (palette.isDark) 0.14f else 0.09f)
-                        else -> palette.cardBg
-                    },
-                )
-                .border(
-                    width = when {
-                        isCurrent -> 2.5.dp
-                        isPartnerTurn -> 1.5.dp
-                        else -> 1.dp
-                    },
-                    color = when {
-                        isCurrent -> cornerColor.ui
-                        isPartnerTurn -> state.currentPlayer.color.ui.copy(alpha = 0.65f)
-                        else -> palette.cardBorder
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                )
-                .padding(horizontal = 8.dp, vertical = if (compact) 4.dp else 6.dp),
+    Dialog(onDismissRequest = onResume) {
+        Royal3DPanel(
+            modifier = Modifier.fillMaxWidth(),
+            cornerRadius = 24.dp,
+            contentPadding = PaddingValues(20.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier
-                        .size(if (compact) 24.dp else 28.dp)
-                        .clip(CircleShape)
-                        .background(cornerColor.ui)
-                        .border(1.5.dp, Color.White, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(seat?.avatar ?: "🎲", fontSize = if (compact) 12.sp else 14.sp)
-                }
-                Spacer(Modifier.width(6.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        (seat?.name ?: p.name) + if (vm.mode != Mode.LOCAL && vm.canControl(playerIdx)) " ★" else "",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        fontSize = if (compact) 11.5.sp else 12.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.textPrimary,
-                        lineHeight = 14.sp,
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (vm.rules.teamPlay) {
-                            TeamLinkBadge(
-                                color = cornerColor,
-                                label = stringResource(if (p.color.teamId == 0) R.string.team_short_a else R.string.team_short_b),
-                                highlighted = isCurrent || isPartnerTurn,
-                            )
-                        }
-                        if (p.captures > 0) {
-                            Text("⚔️${p.captures}", fontSize = 10.sp, color = palette.accentGold, fontWeight = FontWeight.Bold, lineHeight = 11.sp)
-                        }
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    p.tokens.forEach { rel ->
-                        val dotColor = when (rel) {
-                            Board.FINISH -> LudoColors.Gold
-                            Board.YARD -> palette.cardBorder
-                            else -> cornerColor.ui
-                        }
-                        Box(
-                            Modifier
-                                .size(if (compact) 7.dp else 8.dp)
-                                .clip(CircleShape)
-                                .background(dotColor)
-                                .border(0.8.dp, cornerColor.uiDark.copy(alpha = 0.6f), CircleShape),
-                        )
-                    }
-                }
-            }
-
-            if (isCurrent && vm.turnTimer.active) {
-                TurnCountdownBar(
-                    timer = vm.turnTimer,
-                    accentColor = cornerColor.ui,
-                    trackColor = palette.cardBorder.copy(alpha = 0.45f),
+            Column(
+                Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                OutlinedGameText(
+                    text = "⏸  ${stringResource(R.string.pause_menu_title)}",
+                    fontSize = 22.sp,
+                    fillColor = Color(0xFFFFF59D),
                 )
-            }
-        }
+                HorizontalDivider(color = Color.White.copy(alpha = 0.16f))
 
-        AnimatedVisibility(
-            visible = bubble != null,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier.align(Alignment.TopEnd).padding(2.dp),
-        ) {
-            if (bubble != null) {
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = Color(0xFF0F172A),
-                    shadowElevation = 6.dp,
-                ) {
-                    Row(
-                        Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        if (bubble.emoji.isNotEmpty()) Text(bubble.emoji, fontSize = 15.sp)
-                        if (bubble.text.isNotEmpty()) {
-                            Text(bubble.text, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        }
-                    }
-                }
+                RuleSwitch3D(stringResource(R.string.sound_effects), vm.soundEnabled, true, vm::updateSound)
+                RuleSwitch3D(stringResource(R.string.haptic_vibration), vm.hapticsEnabled, true, vm::updateHaptics)
+
+                HorizontalDivider(color = Color.White.copy(alpha = 0.16f))
+
+                Glossy3DButton(
+                    text = stringResource(R.string.pause_resume),
+                    onClick = onResume,
+                    modifier = Modifier.fillMaxWidth(),
+                    topColor = Color(0xFF4ADE80),
+                    bottomColor = Color(0xFF16A34A),
+                    lipColor = Color(0xFF14532D),
+                    borderColor = Color(0xFFBBF7D0),
+                    textOutlineColor = Color(0xFF052E16),
+                )
+                Glossy3DButton(
+                    text = stringResource(R.string.pause_rules),
+                    onClick = onRules,
+                    modifier = Modifier.fillMaxWidth(),
+                    topColor = Color(0xFF38BDF8),
+                    bottomColor = Color(0xFF0284C7),
+                    lipColor = Color(0xFF075985),
+                    borderColor = Color(0xFFBAE6FD),
+                    textOutlineColor = Color(0xFF082F49),
+                )
+                Glossy3DButton(
+                    text = stringResource(R.string.pause_quit),
+                    onClick = onQuitToHome,
+                    modifier = Modifier.fillMaxWidth(),
+                    topColor = Color(0xFFFB7185),
+                    bottomColor = Color(0xFFE11D48),
+                    lipColor = Color(0xFF881337),
+                    borderColor = Color(0xFFFECDD3),
+                    textOutlineColor = Color(0xFF4C0519),
+                )
             }
         }
     }
 }
 
 @Composable
-private fun QuickChatDialog(
+private fun QuickChat3DDialog(
     teamPlay: Boolean,
     onSend: (emoji: String, text: String) -> Unit,
     onDismiss: () -> Unit,
@@ -1703,63 +2271,85 @@ private fun QuickChatDialog(
         if (teamPlay) add("🙏" to stringResource(R.string.chat_thanks))
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.quick_chat), fontWeight = FontWeight.Bold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    emojis.forEach { em ->
-                        Surface(
-                            onClick = { onSend(em, "") },
-                            shape = CircleShape,
-                            tonalElevation = 3.dp,
-                        ) {
-                            Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
-                                Text(em, fontSize = 22.sp)
-                            }
-                        }
-                    }
+    Dialog(onDismissRequest = onDismiss) {
+        Royal3DPanel(
+            modifier = Modifier.fillMaxWidth(),
+            cornerRadius = 24.dp,
+            contentPadding = PaddingValues(18.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedGameText(
+                    text = stringResource(R.string.quick_chat),
+                    fontSize = 18.sp,
+                    fillColor = Color(0xFFFFF59D),
+                    textAlign = TextAlign.Start,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Filled.Close, stringResource(R.string.cancel), tint = Color.White)
                 }
-                HorizontalDivider()
-                phrases.forEach { (em, txt) ->
-                    OutlinedButton(
-                        onClick = { onSend(em, txt) },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                emojis.forEach { em ->
+                    Box(
+                        Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF061336))
+                            .border(1.5.dp, LudoColors.Gold, CircleShape)
+                            .clickable { onSend(em, "") },
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Text(txt, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Start)
+                        Text(em, fontSize = 22.sp)
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
-        },
-    )
+            Spacer(Modifier.height(10.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                phrases.forEach { (em, txt) ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF061336))
+                            .border(1.2.dp, Color(0xFF38BDF8).copy(alpha = 0.65f), RoundedCornerShape(12.dp))
+                            .clickable { onSend(em, txt) }
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(txt, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
-private fun VictoryPodiumDialog(
+private fun VictoryPodium3DDialog(
     state: GameState,
     seats: List<Seat>,
     teamPlay: Boolean,
+    bengaliDigits: Boolean,
     nameOf: (Int) -> String,
     canRematch: Boolean,
     onRematch: () -> Unit,
     onHome: () -> Unit,
 ) {
-    val palette = LocalBoardPalette.current
     Dialog(onDismissRequest = {}) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(palette.cardBg)
-                .border(2.dp, LudoColors.Gold, RoundedCornerShape(24.dp)),
+                .shadow(16.dp, RoundedCornerShape(26.dp))
+                .clip(RoundedCornerShape(26.dp))
+                .background(Brush.verticalGradient(listOf(Color(0xFF1A47A6), Color(0xFF0B2259), Color(0xFF061336))))
+                .border(2.8.dp, Brush.verticalGradient(listOf(LudoColors.GoldLight, LudoColors.Gold, LudoColors.GoldDeep)), RoundedCornerShape(26.dp)),
         ) {
             ConfettiOverlay(Modifier.matchParentSize())
             Column(
@@ -1767,32 +2357,44 @@ private fun VictoryPodiumDialog(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text("🏆", fontSize = 44.sp)
-                Text(
-                    stringResource(R.string.game_over),
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 24.sp,
-                    color = palette.textPrimary,
+                // 3D Crown Trophy Crest
+                Box(
+                    Modifier
+                        .size(72.dp)
+                        .shadow(8.dp, CircleShape)
+                        .clip(CircleShape)
+                        .background(Brush.radialGradient(listOf(Color(0xFFFFF59D), Color(0xFFF59E0B), Color(0xFFB45309))))
+                        .border(2.5.dp, Color.White, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("🏆", fontSize = 38.sp)
+                }
+
+                OutlinedGameText(
+                    text = stringResource(R.string.game_over),
+                    fontSize = 25.sp,
+                    fillColor = Color(0xFFFFF59D),
+                    outlineWidthPx = 7f,
                 )
+
                 if (teamPlay && state.ranking.size >= 2) {
                     val w0 = state.ranking[0]
                     val w1 = state.ranking[1]
-                    Text(
-                        stringResource(R.string.winning_team, nameOf(w0), nameOf(w1)),
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                        color = palette.accentGold,
-                        textAlign = TextAlign.Center,
+                    OutlinedGameText(
+                        text = stringResource(R.string.winning_team, nameOf(w0), nameOf(w1)),
+                        fontSize = 15.5.sp,
+                        fillColor = Color(0xFF86EFAC),
                     )
                 } else if (state.ranking.isNotEmpty()) {
-                    Text(
-                        stringResource(R.string.winner_solo, nameOf(state.ranking[0])),
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp,
-                        color = palette.accentGold,
+                    OutlinedGameText(
+                        text = stringResource(R.string.winner_solo, nameOf(state.ranking[0])),
+                        fontSize = 16.5.sp,
+                        fillColor = Color(0xFF86EFAC),
                     )
                 }
-                HorizontalDivider()
+
+                HorizontalDivider(color = Color.White.copy(alpha = 0.18f))
+
                 state.ranking.forEachIndexed { rank, pIdx ->
                     val pl = state.players[pIdx]
                     val isWinner = if (teamPlay) rank < 2 else rank == 0
@@ -1800,44 +2402,69 @@ private fun VictoryPodiumDialog(
                         isWinner -> "🥇"
                         rank == 1 -> "🥈"
                         rank == 2 -> "🥉"
-                        else -> "${rank + 1}."
+                        else -> "${(rank + 1).formatLocalized(bengaliDigits)}."
                     }
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (isWinner) LudoColors.Gold.copy(alpha = 0.14f) else Color.Transparent)
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (isWinner) Color(0xFF78350F).copy(alpha = 0.55f) else Color(0xFF061336).copy(alpha = 0.7f))
+                            .border(
+                                width = if (isWinner) 1.8.dp else 1.dp,
+                                color = if (isWinner) LudoColors.GoldLight else Color(0xFF1E3A8A),
+                                shape = RoundedCornerShape(14.dp),
+                            )
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(medal, fontSize = 18.sp, modifier = Modifier.width(30.dp))
-                        Text(seats.getOrNull(pIdx)?.avatar ?: "🎲", fontSize = 17.sp)
+                        Text(medal, fontSize = 20.sp, modifier = Modifier.width(32.dp))
+                        Text(seats.getOrNull(pIdx)?.avatar ?: "🎲", fontSize = 19.sp)
                         Spacer(Modifier.width(8.dp))
                         ColorDot(pl.color.ui, 16)
                         Spacer(Modifier.width(8.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(
-                                nameOf(pIdx),
-                                fontWeight = if (isWinner) FontWeight.ExtraBold else FontWeight.Medium,
-                                color = palette.textPrimary,
+                            OutlinedGameText(
+                                text = nameOf(pIdx),
+                                fontSize = 14.5.sp,
+                                fillColor = if (isWinner) Color(0xFFFFF59D) else Color.White,
+                                textAlign = TextAlign.Start,
                             )
                             Text(
-                                stringResource(R.string.match_summary_stats, pl.captures, pl.sixes),
+                                stringResource(R.string.match_summary_stats, pl.captures, pl.sixes).toLocalizedDigits(bengaliDigits),
                                 fontSize = 11.5.sp,
-                                color = palette.textSecondary,
+                                color = Color(0xFFBAE6FD),
                             )
                         }
                     }
                 }
+
                 Spacer(Modifier.height(4.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton(onClick = onHome, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
-                        Text(stringResource(R.string.home))
-                    }
+                    Glossy3DButton(
+                        text = stringResource(R.string.home),
+                        onClick = onHome,
+                        modifier = Modifier.weight(1f),
+                        topColor = Color(0xFF38BDF8),
+                        bottomColor = Color(0xFF0284C7),
+                        lipColor = Color(0xFF075985),
+                        borderColor = Color(0xFFBAE6FD),
+                        textOutlineColor = Color(0xFF082F49),
+                        height = 48.dp,
+                        fontSize = 14.5.sp,
+                    )
                     if (canRematch) {
-                        Button(onClick = onRematch, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
-                            Text(stringResource(R.string.rematch), fontWeight = FontWeight.Bold)
-                        }
+                        Glossy3DButton(
+                            text = stringResource(R.string.rematch),
+                            onClick = onRematch,
+                            modifier = Modifier.weight(1f),
+                            topColor = Color(0xFF4ADE80),
+                            bottomColor = Color(0xFF16A34A),
+                            lipColor = Color(0xFF14532D),
+                            borderColor = Color(0xFFBBF7D0),
+                            textOutlineColor = Color(0xFF052E16),
+                            height = 48.dp,
+                            fontSize = 14.5.sp,
+                        )
                     }
                 }
             }
@@ -1852,77 +2479,141 @@ fun LeaveDialog(
     titleRes: Int = R.string.leave_title,
     msgRes: Int = R.string.leave_msg,
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(titleRes), fontWeight = FontWeight.Bold) },
-        text = { Text(stringResource(msgRes)) },
-        confirmButton = { Button(onClick = onConfirm) { Text(stringResource(R.string.leave)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
-    )
+    Dialog(onDismissRequest = onDismiss) {
+        Royal3DPanel(
+            modifier = Modifier.fillMaxWidth(),
+            cornerRadius = 24.dp,
+            contentPadding = PaddingValues(20.dp),
+        ) {
+            OutlinedGameText(
+                text = stringResource(titleRes),
+                fontSize = 20.sp,
+                fillColor = Color(0xFFFFF59D),
+                textAlign = TextAlign.Start,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                stringResource(msgRes),
+                color = Color(0xFFE0F2FE),
+                fontSize = 13.5.sp,
+                lineHeight = 19.sp,
+            )
+            Spacer(Modifier.height(16.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Glossy3DButton(
+                    text = stringResource(R.string.cancel),
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                    topColor = Color(0xFF38BDF8),
+                    bottomColor = Color(0xFF0284C7),
+                    lipColor = Color(0xFF075985),
+                    borderColor = Color(0xFFBAE6FD),
+                    textOutlineColor = Color(0xFF082F49),
+                    height = 46.dp,
+                )
+                Glossy3DButton(
+                    text = stringResource(R.string.leave),
+                    onClick = onConfirm,
+                    modifier = Modifier.weight(1f),
+                    topColor = Color(0xFFFB7185),
+                    bottomColor = Color(0xFFE11D48),
+                    lipColor = Color(0xFF881337),
+                    borderColor = Color(0xFFFECDD3),
+                    textOutlineColor = Color(0xFF4C0519),
+                    height = 46.dp,
+                )
+            }
+        }
+    }
 }
 
-// =================================================================== Profile & Stats Screen
+// =================================================================== 3D Profile & Statistics Screen
 
 @Composable
 fun StatsScreen(vm: GameViewModel) {
-    val palette = LocalBoardPalette.current
     val st = vm.stats
+    val bengaliDigits = isBanglaLocale()
 
-    ScreenScaffold(stringResource(R.string.stats_title), onBack = vm::goHome) {
+    ScreenScaffold(
+        title = stringResource(R.string.stats_title),
+        onBack = vm::goHome,
+        bottomNavTab = BottomNavTab.STATS,
+        onBottomNav = { handleBottomNav(it, vm) },
+    ) {
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = palette.cardBg),
-                border = BorderStroke(1.dp, palette.cardBorder),
-                shape = RoundedCornerShape(18.dp),
-            ) {
-                Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Royal3DPanel(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(
                         Modifier
-                            .size(72.dp)
-                            .clip(CircleShape)
-                            .background(LudoColors.Gold.copy(alpha = 0.22f))
-                            .border(3.dp, LudoColors.Gold, CircleShape),
+                            .size(78.dp)
+                            .shadow(8.dp, RoundedCornerShape(22.dp))
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(Brush.verticalGradient(listOf(Color(0xFFE0F2FE), Color(0xFF60A5FA))))
+                            .border(3.dp, LudoColors.GoldLight, RoundedCornerShape(22.dp)),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(vm.playerAvatar, fontSize = 38.sp)
+                        Text(vm.playerAvatar, fontSize = 42.sp)
                     }
                     Spacer(Modifier.height(8.dp))
-                    Text(vm.playerName, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = palette.textPrimary)
+                    OutlinedGameText(text = vm.playerName, fontSize = 22.sp, fillColor = Color.White)
+                    Spacer(Modifier.height(2.dp))
                     Text(
-                        "${stringResource(R.string.level_badge, st.level)}  ·  ${stringResource(R.string.xp_progress, st.xpInLevel)}",
+                        "${stringResource(R.string.level_badge, st.level)}  ·  ${stringResource(R.string.xp_progress, st.xpInLevel)}".toLocalizedDigits(bengaliDigits),
                         fontSize = 13.sp,
-                        color = palette.accentGold,
-                        fontWeight = FontWeight.SemiBold,
+                        color = LudoColors.GoldLight,
+                        fontWeight = FontWeight.ExtraBold,
                     )
                     Spacer(Modifier.height(8.dp))
-                    LinearProgressIndicator(
-                        progress = { st.xpInLevel / 150f },
-                        modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)),
-                        color = LudoColors.Gold,
-                        trackColor = palette.cardBorder,
-                    )
+                    // Glossy 3D Orange XP Bar
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(14.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(Color(0xFF050E29))
+                            .border(1.2.dp, Color(0xFF1D4ED8), RoundedCornerShape(50))
+                            .padding(2.dp),
+                    ) {
+                        val frac = (st.xpInLevel / 150f).coerceIn(0.05f, 1f)
+                        Box(
+                            Modifier
+                                .fillMaxWidth(frac)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(50))
+                                .background(Brush.horizontalGradient(listOf(Color(0xFFFDE047), Color(0xFFF97316)))),
+                        )
+                    }
                     Spacer(Modifier.height(14.dp))
-                    Text(stringResource(R.string.choose_avatar), fontWeight = FontWeight.Bold, fontSize = 13.sp, color = palette.textSecondary)
+                    OutlinedGameText(
+                        text = stringResource(R.string.choose_avatar),
+                        fontSize = 13.5.sp,
+                        fillColor = Color(0xFFBAE6FD),
+                    )
                     Spacer(Modifier.height(8.dp))
                     Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Prefs.AVATARS.forEach { av ->
                             val selected = vm.playerAvatar == av
                             Box(
                                 Modifier
-                                    .size(44.dp)
-                                    .clip(CircleShape)
-                                    .background(if (selected) LudoColors.Gold.copy(alpha = 0.28f) else palette.cardBorder.copy(alpha = 0.3f))
-                                    .border(if (selected) 2.dp else 0.dp, LudoColors.Gold, CircleShape)
+                                    .size(46.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (selected) Color(0xFF78350F) else Color(0xFF061336))
+                                    .border(if (selected) 2.5.dp else 1.dp, if (selected) LudoColors.GoldLight else Color(0xFF1D4ED8), RoundedCornerShape(14.dp))
                                     .clickable { vm.updatePlayerAvatar(av) },
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text(av, fontSize = 22.sp)
+                                Text(av, fontSize = 23.sp)
                             }
                         }
                     }
@@ -1930,236 +2621,434 @@ fun StatsScreen(vm: GameViewModel) {
             }
 
             val statItems = listOf(
-                stringResource(R.string.stat_matches) to "${st.gamesPlayed}",
-                stringResource(R.string.stat_wins) to "${st.wins}",
-                stringResource(R.string.stat_team_wins) to "${st.teamWins}",
-                stringResource(R.string.stat_win_rate) to "${st.winRatePercent}%",
-                stringResource(R.string.stat_captures) to "${st.totalCaptures} ⚔️",
-                stringResource(R.string.stat_sixes) to "${st.totalSixes} 🎲",
-                stringResource(R.string.stat_best_streak) to "${st.bestStreak} 🔥",
+                stringResource(R.string.stat_matches) to st.gamesPlayed.formatLocalized(bengaliDigits),
+                stringResource(R.string.stat_wins) to st.wins.formatLocalized(bengaliDigits),
+                stringResource(R.string.stat_team_wins) to st.teamWins.formatLocalized(bengaliDigits),
+                stringResource(R.string.stat_win_rate) to "${st.winRatePercent.formatLocalized(bengaliDigits)}%",
+                stringResource(R.string.stat_captures) to "${st.totalCaptures.formatLocalized(bengaliDigits)} ⚔️",
+                stringResource(R.string.stat_sixes) to "${st.totalSixes.formatLocalized(bengaliDigits)} 🎲",
+                stringResource(R.string.stat_best_streak) to "${st.bestStreak.formatLocalized(bengaliDigits)} 🔥",
             )
             statItems.chunked(2).forEach { pair ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     pair.forEach { (label, value) ->
-                        Card(
-                            Modifier.weight(1f),
-                            colors = CardDefaults.cardColors(containerColor = palette.cardBg),
-                            border = BorderStroke(1.dp, palette.cardBorder),
-                            shape = RoundedCornerShape(14.dp),
+                        Royal3DPanel(
+                            modifier = Modifier.weight(1f),
+                            cornerRadius = 16.dp,
+                            contentPadding = PaddingValues(14.dp),
                         ) {
-                            Column(Modifier.padding(14.dp)) {
-                                Text(value, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp, color = palette.textPrimary)
-                                Text(label, fontSize = 12.5.sp, color = palette.textSecondary)
-                            }
+                            OutlinedGameText(
+                                text = value,
+                                fontSize = 23.sp,
+                                fillColor = Color(0xFFFFF59D),
+                                textAlign = TextAlign.Start,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(label, fontSize = 12.5.sp, color = Color(0xFFBAE6FD), fontWeight = FontWeight.SemiBold)
                         }
                     }
                     if (pair.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
 
-            OutlinedButton(onClick = vm::resetStats, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-                Text(stringResource(R.string.reset_stats))
-            }
+            Glossy3DButton(
+                text = stringResource(R.string.reset_stats),
+                onClick = vm::resetStats,
+                modifier = Modifier.fillMaxWidth(),
+                topColor = Color(0xFFFB7185),
+                bottomColor = Color(0xFFE11D48),
+                lipColor = Color(0xFF881337),
+                borderColor = Color(0xFFFECDD3),
+                textOutlineColor = Color(0xFF4C0519),
+                height = 46.dp,
+            )
         }
     }
 }
 
-// =================================================================== Rules Screen
+// =================================================================== 3D Rules Screen
 
 @Composable
 fun RulesScreen(vm: GameViewModel) {
-    val palette = LocalBoardPalette.current
     val r = vm.rules
     val editable = vm.canEditRules
-    fun set(f: (RuleSet) -> RuleSet) { if (editable) vm.updateRules(f(r)) }
-    val bengali = ConfigurationCompat.getLocales(LocalConfiguration.current)[0]?.language == "bn"
+    fun set(f: (RuleSet) -> RuleSet) {
+        if (editable) vm.updateRules(f(r))
+    }
+    val bengali = isBanglaLocale()
 
-    ScreenScaffold(stringResource(R.string.rules_title), onBack = vm::closeRules) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+    ScreenScaffold(
+        title = stringResource(R.string.rules_title),
+        onBack = vm::closeRules,
+    ) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             if (!editable) {
-                Text(
-                    stringResource(R.string.rules_readonly),
-                    color = palette.accentGold,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(bottom = 8.dp),
-                )
+                Royal3DPanel(modifier = Modifier.fillMaxWidth(), borderColor = LudoColors.GoldLight) {
+                    Text(
+                        stringResource(R.string.rules_readonly),
+                        color = Color(0xFFFFF59D),
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
             } else {
-                Text(stringResource(R.string.preset_label), fontWeight = FontWeight.Bold, fontSize = 14.sp, color = palette.textSecondary)
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    listOf(
-                        RulePreset.BANGLA_TEAM to R.string.preset_bangla_team,
-                        RulePreset.QUICK_RUSH to R.string.preset_quick,
-                        RulePreset.CLASSIC_SOLO to R.string.preset_classic,
-                        RulePreset.HARDCORE_REGIONAL to R.string.preset_hardcore,
-                    ).forEach { (preset, labelRes) ->
-                        FilterChip(
-                            selected = r == preset.toRuleSet(),
-                            onClick = { vm.applyPreset(preset) },
-                            label = { Text(stringResource(labelRes)) },
+                Royal3DPanel(modifier = Modifier.fillMaxWidth()) {
+                    OutlinedGameText(
+                        text = stringResource(R.string.preset_label),
+                        fontSize = 14.5.sp,
+                        fillColor = Color(0xFFFFF59D),
+                        textAlign = TextAlign.Start,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf(
+                            RulePreset.BANGLA_TEAM to R.string.preset_bangla_team,
+                            RulePreset.QUICK_RUSH to R.string.preset_quick,
+                            RulePreset.CLASSIC_SOLO to R.string.preset_classic,
+                            RulePreset.HARDCORE_REGIONAL to R.string.preset_hardcore,
+                        ).forEach { (preset, labelRes) ->
+                            Royal3DChip(
+                                label = stringResource(labelRes),
+                                selected = r == preset.toRuleSet(),
+                                onClick = { vm.applyPreset(preset) },
+                            )
+                        }
+                    }
+                }
+            }
+
+            Royal3DPanel(modifier = Modifier.fillMaxWidth()) {
+                OutlinedGameText(
+                    text = stringResource(R.string.regional_rules),
+                    fontSize = 16.5.sp,
+                    fillColor = Color(0xFFFFF59D),
+                    textAlign = TextAlign.Start,
+                )
+                Spacer(Modifier.height(6.dp))
+                RuleSwitch3D(stringResource(R.string.rule_team_play), r.teamPlay, editable) { v -> set { it.copy(teamPlay = v) } }
+                RuleSwitch3D(stringResource(R.string.rule_partner_shared), r.partnerSharedControl, editable && r.teamPlay) { v ->
+                    set { it.copy(partnerSharedControl = v) }
+                }
+                RegionalRules.all.forEach { hook ->
+                    RuleSwitch3D(if (bengali) hook.nameBn else hook.nameEn, hook.id in r.customRules, editable) { v ->
+                        set { it.copy(customRules = if (v) it.customRules + hook.id else it.customRules - hook.id) }
+                    }
+                }
+            }
+
+            Royal3DPanel(modifier = Modifier.fillMaxWidth()) {
+                OutlinedGameText(
+                    text = stringResource(R.string.modern_rules_section),
+                    fontSize = 16.5.sp,
+                    fillColor = Color(0xFFFFF59D),
+                    textAlign = TextAlign.Start,
+                )
+                Spacer(Modifier.height(6.dp))
+                RuleSwitch3D(stringResource(R.string.rule_quick_mode), r.quickMode, editable) { v -> set { it.copy(quickMode = v) } }
+                RuleSwitch3D(stringResource(R.string.rule_start_one_out), r.startWithOneOut, editable) { v -> set { it.copy(startWithOneOut = v) } }
+                Spacer(Modifier.height(6.dp))
+                Text(stringResource(R.string.rule_turn_timer), fontWeight = FontWeight.Bold, color = Color(0xFFBAE6FD), fontSize = 13.5.sp)
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0, 15, 30, 45).forEach { sec ->
+                        val lbl = if (sec == 0) {
+                            stringResource(R.string.timer_off)
+                        } else {
+                            stringResource(R.string.timer_seconds, sec).toLocalizedDigits(bengali)
+                        }
+                        Royal3DChip(
+                            label = lbl,
+                            selected = r.turnTimerSeconds == sec,
+                            enabled = editable,
+                            onClick = { set { it.copy(turnTimerSeconds = sec) } },
                         )
                     }
                 }
-                HorizontalDivider(Modifier.padding(vertical = 6.dp))
             }
 
-            Text(stringResource(R.string.regional_rules), fontWeight = FontWeight.Bold, fontSize = 17.sp, color = palette.textPrimary)
-            RuleSwitch(stringResource(R.string.rule_team_play), r.teamPlay, editable) { v -> set { it.copy(teamPlay = v) } }
-            RuleSwitch(stringResource(R.string.rule_partner_shared), r.partnerSharedControl, editable && r.teamPlay) { v ->
-                set { it.copy(partnerSharedControl = v) }
-            }
-            RegionalRules.all.forEach { hook ->
-                RuleSwitch(if (bengali) hook.nameBn else hook.nameEn, hook.id in r.customRules, editable) { v ->
-                    set { it.copy(customRules = if (v) it.customRules + hook.id else it.customRules - hook.id) }
+            Royal3DPanel(modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.rule_release), fontWeight = FontWeight.Bold, color = Color(0xFFBAE6FD), fontSize = 13.5.sp)
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    (1..6).forEach { v ->
+                        Royal3DChip(
+                            label = v.formatLocalized(bengali),
+                            selected = v in r.releaseValues,
+                            enabled = editable,
+                            onClick = {
+                                set {
+                                    val s = if (v in it.releaseValues) it.releaseValues - v else it.releaseValues + v
+                                    if (s.isEmpty()) it else it.copy(releaseValues = s)
+                                }
+                            },
+                        )
+                    }
                 }
-            }
-
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-
-            Text(stringResource(R.string.modern_rules_section), fontWeight = FontWeight.Bold, fontSize = 17.sp, color = palette.textPrimary)
-            RuleSwitch(stringResource(R.string.rule_quick_mode), r.quickMode, editable) { v -> set { it.copy(quickMode = v) } }
-            RuleSwitch(stringResource(R.string.rule_start_one_out), r.startWithOneOut, editable) { v -> set { it.copy(startWithOneOut = v) } }
-            Text(stringResource(R.string.rule_turn_timer), fontWeight = FontWeight.Medium, color = palette.textPrimary, modifier = Modifier.padding(top = 4.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(0, 15, 30, 45).forEach { sec ->
-                    FilterChip(
-                        selected = r.turnTimerSeconds == sec,
-                        enabled = editable,
-                        onClick = { set { it.copy(turnTimerSeconds = sec) } },
-                        label = { Text(if (sec == 0) stringResource(R.string.timer_off) else stringResource(R.string.timer_seconds, sec)) },
-                    )
+                Spacer(Modifier.height(10.dp))
+                HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
+                RuleSwitch3D(stringResource(R.string.rule_six_extra), r.sixGivesExtraTurn, editable) { v -> set { it.copy(sixGivesExtraTurn = v) } }
+                Spacer(Modifier.height(4.dp))
+                Text(stringResource(R.string.rule_max_sixes), fontWeight = FontWeight.Bold, color = Color(0xFFBAE6FD), fontSize = 13.5.sp)
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0, 2, 3, 4).forEach { v ->
+                        Royal3DChip(
+                            label = if (v == 0) stringResource(R.string.rule_max_sixes_off) else v.formatLocalized(bengali),
+                            selected = r.maxConsecutiveSixes == v,
+                            enabled = editable,
+                            onClick = { set { it.copy(maxConsecutiveSixes = v) } },
+                        )
+                    }
                 }
+                Spacer(Modifier.height(10.dp))
+                HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
+                RuleSwitch3D(stringResource(R.string.rule_capture_extra), r.captureGivesExtraTurn, editable) { v -> set { it.copy(captureGivesExtraTurn = v) } }
+                RuleSwitch3D(stringResource(R.string.rule_home_extra), r.homeGivesExtraTurn, editable) { v -> set { it.copy(homeGivesExtraTurn = v) } }
+                RuleSwitch3D(stringResource(R.string.rule_safe), r.safeSquares, editable) { v -> set { it.copy(safeSquares = v) } }
+                RuleSwitch3D(stringResource(R.string.rule_star_safe), r.starSquaresSafe, editable && r.safeSquares) { v -> set { it.copy(starSquaresSafe = v) } }
+                RuleSwitch3D(stringResource(R.string.rule_blockade), r.blockadeEnabled, editable) { v -> set { it.copy(blockadeEnabled = v) } }
+                RuleSwitch3D(stringResource(R.string.rule_double_safe), r.doubleIsSafe, editable) { v -> set { it.copy(doubleIsSafe = v) } }
+                RuleSwitch3D(stringResource(R.string.rule_must_capture), r.mustCaptureToEnterHome, editable) { v -> set { it.copy(mustCaptureToEnterHome = v) } }
+                RuleSwitch3D(stringResource(R.string.rule_exact), r.exactRollToFinish, editable) { v -> set { it.copy(exactRollToFinish = v) } }
             }
-
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-
-            Text(stringResource(R.string.rule_release), fontWeight = FontWeight.Medium, color = palette.textPrimary)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                (1..6).forEach { v ->
-                    FilterChip(
-                        selected = v in r.releaseValues,
-                        enabled = editable,
-                        onClick = {
-                            set {
-                                val s = if (v in it.releaseValues) it.releaseValues - v else it.releaseValues + v
-                                if (s.isEmpty()) it else it.copy(releaseValues = s)
-                            }
-                        },
-                        label = { Text("$v") },
-                    )
-                }
-            }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            RuleSwitch(stringResource(R.string.rule_six_extra), r.sixGivesExtraTurn, editable) { v -> set { it.copy(sixGivesExtraTurn = v) } }
-            Text(stringResource(R.string.rule_max_sixes), fontWeight = FontWeight.Medium, color = palette.textPrimary, modifier = Modifier.padding(top = 6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(0, 2, 3, 4).forEach { v ->
-                    FilterChip(
-                        selected = r.maxConsecutiveSixes == v,
-                        enabled = editable,
-                        onClick = { set { it.copy(maxConsecutiveSixes = v) } },
-                        label = { Text(if (v == 0) stringResource(R.string.rule_max_sixes_off) else "$v") },
-                    )
-                }
-            }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            RuleSwitch(stringResource(R.string.rule_capture_extra), r.captureGivesExtraTurn, editable) { v -> set { it.copy(captureGivesExtraTurn = v) } }
-            RuleSwitch(stringResource(R.string.rule_home_extra), r.homeGivesExtraTurn, editable) { v -> set { it.copy(homeGivesExtraTurn = v) } }
-            RuleSwitch(stringResource(R.string.rule_safe), r.safeSquares, editable) { v -> set { it.copy(safeSquares = v) } }
-            RuleSwitch(stringResource(R.string.rule_star_safe), r.starSquaresSafe, editable && r.safeSquares) { v -> set { it.copy(starSquaresSafe = v) } }
-            RuleSwitch(stringResource(R.string.rule_blockade), r.blockadeEnabled, editable) { v -> set { it.copy(blockadeEnabled = v) } }
-            RuleSwitch(stringResource(R.string.rule_double_safe), r.doubleIsSafe, editable) { v -> set { it.copy(doubleIsSafe = v) } }
-            RuleSwitch(stringResource(R.string.rule_must_capture), r.mustCaptureToEnterHome, editable) { v -> set { it.copy(mustCaptureToEnterHome = v) } }
-            RuleSwitch(stringResource(R.string.rule_exact), r.exactRollToFinish, editable) { v -> set { it.copy(exactRollToFinish = v) } }
 
             if (editable) {
-                Spacer(Modifier.height(12.dp))
-                OutlinedButton(onClick = vm::resetRules, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-                    Text(stringResource(R.string.reset_defaults))
-                }
+                Glossy3DButton(
+                    text = stringResource(R.string.reset_defaults),
+                    onClick = vm::resetRules,
+                    modifier = Modifier.fillMaxWidth(),
+                    topColor = Color(0xFFFB923C),
+                    bottomColor = Color(0xFFEA580C),
+                    lipColor = Color(0xFF9A3412),
+                    borderColor = Color(0xFFFED7AA),
+                    textOutlineColor = Color(0xFF431407),
+                    height = 48.dp,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun RuleSwitch(title: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
-    val palette = LocalBoardPalette.current
+private fun RuleSwitch3D(title: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, modifier = Modifier.weight(1f).padding(end = 8.dp), color = palette.textPrimary, fontSize = 14.sp)
-        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
+        Text(
+            title,
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 10.dp),
+            color = Color.White,
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.Medium,
+            lineHeight = 18.sp,
+        )
+        Switch(
+            checked = checked,
+            onCheckedChange = onChange,
+            enabled = enabled,
+            colors = royalSwitchColors(),
+        )
     }
 }
 
-// =================================================================== Settings Screen
+// =================================================================== 3D Settings Screen
 
 @Composable
 fun SettingsScreen(vm: GameViewModel, currentLanguage: String, onLanguage: (String) -> Unit) {
-    val palette = LocalBoardPalette.current
-    ScreenScaffold(stringResource(R.string.settings), onBack = vm::goHome) {
+    ScreenScaffold(
+        title = stringResource(R.string.settings),
+        onBack = vm::goHome,
+        bottomNavTab = BottomNavTab.SETTINGS,
+        onBottomNav = { handleBottomNav(it, vm) },
+    ) {
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            OutlinedTextField(
-                value = vm.playerName,
-                onValueChange = { vm.updatePlayerName(it.take(16)) },
-                label = { Text(stringResource(R.string.your_name)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            Royal3DPanel(modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = vm.playerName,
+                    onValueChange = { vm.updatePlayerName(it.take(16)) },
+                    label = { Text(stringResource(R.string.your_name)) },
+                    singleLine = true,
+                    colors = royalTextFieldColors(),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
 
-            HorizontalDivider(Modifier.padding(vertical = 4.dp))
-            Text(stringResource(R.string.board_skin_label), fontWeight = FontWeight.Bold, color = palette.textPrimary)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(
-                    BoardSkin.ROYAL_CLASSIC to R.string.skin_royal,
-                    BoardSkin.MIDNIGHT_ARENA to R.string.skin_midnight,
-                    BoardSkin.WOODEN_HERITAGE to R.string.skin_wooden,
-                ).forEach { (skin, labelRes) ->
-                    FilterChip(
-                        selected = vm.boardSkin == skin,
-                        onClick = { vm.updateBoardSkin(skin) },
-                        label = { Text(stringResource(labelRes), fontSize = 12.sp) },
-                    )
-                }
-            }
-
-            HorizontalDivider(Modifier.padding(vertical = 4.dp))
-            Text(stringResource(R.string.ai_difficulty_label), fontWeight = FontWeight.Bold, color = palette.textPrimary)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(
-                    AiDifficulty.EASY to R.string.ai_easy,
-                    AiDifficulty.MEDIUM to R.string.ai_medium,
-                    AiDifficulty.HARD to R.string.ai_hard,
-                ).forEach { (diff, labelRes) ->
-                    FilterChip(
-                        selected = vm.aiDifficulty == diff,
-                        onClick = { vm.updateAiDifficulty(diff) },
-                        label = { Text(stringResource(labelRes)) },
-                    )
-                }
-            }
-
-            HorizontalDivider(Modifier.padding(vertical = 4.dp))
-            RuleSwitch(stringResource(R.string.sound_effects), vm.soundEnabled, true, vm::updateSound)
-            RuleSwitch(stringResource(R.string.haptic_vibration), vm.hapticsEnabled, true, vm::updateHaptics)
-            RuleSwitch(stringResource(R.string.auto_move), vm.autoMove, true, vm::updateAutoMove)
-
-            HorizontalDivider(Modifier.padding(vertical = 4.dp))
-            Text(stringResource(R.string.language), fontWeight = FontWeight.Bold, color = palette.textPrimary)
-            listOf("" to stringResource(R.string.lang_system), "bn" to "বাংলা", "en" to "English").forEach { (tag, label) ->
+                Spacer(Modifier.height(14.dp))
+                OutlinedGameText(
+                    text = stringResource(R.string.board_skin_label),
+                    fontSize = 15.sp,
+                    fillColor = Color(0xFFFFF59D),
+                    textAlign = TextAlign.Start,
+                )
+                Spacer(Modifier.height(8.dp))
                 Row(
-                    Modifier.fillMaxWidth().clickable { onLanguage(tag) },
-                    verticalAlignment = Alignment.CenterVertically,
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    RadioButton(selected = currentLanguage == tag, onClick = { onLanguage(tag) })
-                    Text(label, color = palette.textPrimary)
+                    listOf(
+                        BoardSkin.ROYAL_CLASSIC to R.string.skin_royal,
+                        BoardSkin.MIDNIGHT_ARENA to R.string.skin_midnight,
+                        BoardSkin.WOODEN_HERITAGE to R.string.skin_wooden,
+                    ).forEach { (skin, labelRes) ->
+                        Royal3DChip(
+                            label = stringResource(labelRes),
+                            selected = vm.boardSkin == skin,
+                            onClick = { vm.updateBoardSkin(skin) },
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(14.dp))
+                OutlinedGameText(
+                    text = stringResource(R.string.ai_difficulty_label),
+                    fontSize = 15.sp,
+                    fillColor = Color(0xFFFFF59D),
+                    textAlign = TextAlign.Start,
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        AiDifficulty.EASY to R.string.ai_easy,
+                        AiDifficulty.MEDIUM to R.string.ai_medium,
+                        AiDifficulty.HARD to R.string.ai_hard,
+                    ).forEach { (diff, labelRes) ->
+                        Royal3DChip(
+                            label = stringResource(labelRes),
+                            selected = vm.aiDifficulty == diff,
+                            onClick = { vm.updateAiDifficulty(diff) },
+                        )
+                    }
+                }
+            }
+
+            Royal3DPanel(modifier = Modifier.fillMaxWidth()) {
+                RuleSwitch3D(stringResource(R.string.sound_effects), vm.soundEnabled, true, vm::updateSound)
+                RuleSwitch3D(stringResource(R.string.haptic_vibration), vm.hapticsEnabled, true, vm::updateHaptics)
+                RuleSwitch3D(stringResource(R.string.auto_move), vm.autoMove, true, vm::updateAutoMove)
+            }
+
+            Royal3DPanel(modifier = Modifier.fillMaxWidth()) {
+                OutlinedGameText(
+                    text = stringResource(R.string.language),
+                    fontSize = 15.sp,
+                    fillColor = Color(0xFFFFF59D),
+                    textAlign = TextAlign.Start,
+                )
+                Spacer(Modifier.height(6.dp))
+                val effectiveLang = currentLanguage.ifEmpty { "bn" }
+                listOf("bn" to "বাংলা (ডিফল্ট)", "en" to "English", "" to stringResource(R.string.lang_system)).forEach { (tag, label) ->
+                    val isSelected = if (tag == "bn") (currentLanguage == "bn" || effectiveLang == "bn" && currentLanguage.isNotEmpty()) else currentLanguage == tag
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { onLanguage(tag) }
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = isSelected,
+                            onClick = { onLanguage(tag) },
+                            colors = RadioButtonDefaults.colors(
+                                selectedColor = LudoColors.GoldLight,
+                                unselectedColor = Color(0xFF93C5FD),
+                            ),
+                        )
+                        Text(label, color = Color.White, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+
+            var confirmClearData by remember { mutableStateOf(false) }
+            Royal3DPanel(modifier = Modifier.fillMaxWidth(), borderColor = Color(0xFFFB7185)) {
+                OutlinedGameText(
+                    text = stringResource(R.string.clear_local_data_section),
+                    fontSize = 15.sp,
+                    fillColor = Color(0xFFFECDD3),
+                    textAlign = TextAlign.Start,
+                )
+                Spacer(Modifier.height(8.dp))
+                Glossy3DButton(
+                    text = stringResource(R.string.clear_local_data_btn),
+                    onClick = { confirmClearData = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    topColor = Color(0xFFFB7185),
+                    bottomColor = Color(0xFFE11D48),
+                    lipColor = Color(0xFF881337),
+                    borderColor = Color(0xFFFECDD3),
+                    textOutlineColor = Color(0xFF4C0519),
+                    height = 46.dp,
+                    fontSize = 13.5.sp,
+                )
+            }
+
+            if (confirmClearData) {
+                Dialog(onDismissRequest = { confirmClearData = false }) {
+                    Royal3DPanel(
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerRadius = 24.dp,
+                        contentPadding = PaddingValues(20.dp),
+                    ) {
+                        OutlinedGameText(
+                            text = stringResource(R.string.clear_local_data_title),
+                            fontSize = 19.sp,
+                            fillColor = Color(0xFFFFF59D),
+                            textAlign = TextAlign.Start,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(stringResource(R.string.clear_local_data_msg), color = Color(0xFFE0F2FE), fontSize = 13.5.sp)
+                        Spacer(Modifier.height(16.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Glossy3DButton(
+                                text = stringResource(R.string.cancel),
+                                onClick = { confirmClearData = false },
+                                modifier = Modifier.weight(1f),
+                                topColor = Color(0xFF38BDF8),
+                                bottomColor = Color(0xFF0284C7),
+                                lipColor = Color(0xFF075985),
+                                borderColor = Color(0xFFBAE6FD),
+                                textOutlineColor = Color(0xFF082F49),
+                                height = 44.dp,
+                            )
+                            Glossy3DButton(
+                                text = stringResource(R.string.clear_local_data_confirm),
+                                onClick = {
+                                    confirmClearData = false
+                                    vm.clearLocalSessionAndMatchData()
+                                },
+                                modifier = Modifier.weight(1f),
+                                topColor = Color(0xFFFB7185),
+                                bottomColor = Color(0xFFE11D48),
+                                lipColor = Color(0xFF881337),
+                                borderColor = Color(0xFFFECDD3),
+                                textOutlineColor = Color(0xFF4C0519),
+                                height = 44.dp,
+                            )
+                        }
+                    }
                 }
             }
         }

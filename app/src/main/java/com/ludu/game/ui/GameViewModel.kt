@@ -14,9 +14,12 @@ import androidx.lifecycle.viewModelScope
 import com.ludu.game.R
 import com.ludu.game.audio.SoundEffects
 import com.ludu.game.data.BoardSkin
+import com.ludu.game.data.PersistedClientReconnect
+import com.ludu.game.data.PersistedHostSession
 import com.ludu.game.data.PlayerStats
 import com.ludu.game.data.Prefs
 import com.ludu.game.data.SavedLocalMatch
+import com.ludu.game.data.SecureSessionStore
 import com.ludu.game.engine.Ai
 import com.ludu.game.engine.AiDifficulty
 import com.ludu.game.engine.Board
@@ -29,6 +32,7 @@ import com.ludu.game.engine.PlayerColor
 import com.ludu.game.engine.RulePreset
 import com.ludu.game.engine.RuleSet
 import com.ludu.game.net.Bt
+import com.ludu.game.net.HandshakeFailureException
 import com.ludu.game.net.HostSessionRegistry
 import com.ludu.game.net.HostTransport
 import com.ludu.game.net.Lan
@@ -44,6 +48,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 enum class Screen { HOME, LOBBY, JOIN, GAME, RULES, SETTINGS, STATS }
@@ -53,11 +59,17 @@ enum class TransportKind { WIFI, BLUETOOTH }
 data class Status(@StringRes val res: Int, val arg: String = "")
 
 data class ReconnectTarget(
+    val roomId: String = "",
     val host: String,
     val port: Int,
     val pin: String,
+    val clientId: String = "",
     val reconnectToken: String,
-)
+    val expiresAtEpochMs: Long = 0L,
+) {
+    override fun toString(): String =
+        "ReconnectTarget(roomId=$roomId, host=$host, port=$port, clientId=$clientId, expiresAtEpochMs=$expiresAtEpochMs, pin=****, reconnectToken=****)"
+}
 
 data class ConnectedClientUi(
     val clientId: String,
@@ -244,6 +256,8 @@ internal class UndoController {
  */
 class GameViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = Prefs(app)
+    private val sessionStore = SecureSessionStore(app)
+    private val persistenceMutex = Mutex()
     private val sfx = SoundEffects(app).apply {
         soundEnabled = prefs.soundEnabled
         hapticsEnabled = prefs.hapticsEnabled
@@ -301,10 +315,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     val foundLan = mutableStateListOf<Lan.FoundHost>()
     val foundBt = mutableStateListOf<Bt.Device>()
 
-    // Phase 3 Multiplayer Security, Session Control & Diagnostics
+    // Phase 3 & Phase 4 Multiplayer Security, Persistent Reconnection & Host Recovery
     var roomPin by mutableStateOf(""); private set
     var joinPin by mutableStateOf(""); private set
     var reconnectTarget by mutableStateOf<ReconnectTarget?>(null); private set
+    var recoverableHostSession by mutableStateOf<PersistedHostSession?>(null); private set
     var connectedPlayers by mutableStateOf<List<ConnectedClientUi>>(emptyList()); private set
     var btLocationOffWarning by mutableStateOf(false); private set
     var btScanning by mutableStateOf(false); private set
@@ -312,6 +327,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     private var engine = GameEngine(rules)
     var myClientId by mutableStateOf(HOST_ID); private set
     private var sessionRegistry = HostSessionRegistry()
+    private var activeHostRoomId: String = ""
     private var hostTransport: HostTransport? = null
     private var acceptJob: Job? = null
     private var keepaliveJob: Job? = null
@@ -326,6 +342,31 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     private var lanDiscovery: Lan.Discovery? = null
     private var btScanner: Bt.Scanner? = null
     private var matchStatsRecorded = false
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            val loadedClient = persistenceMutex.withLock { sessionStore.loadClientReconnect() }
+            val loadedHost = persistenceMutex.withLock { sessionStore.loadHostSession() }
+            withContext(Dispatchers.Main) {
+                if (mode == Mode.LOCAL && game == null) {
+                    if (loadedClient != null && reconnectTarget == null) {
+                        reconnectTarget = ReconnectTarget(
+                            roomId = loadedClient.roomId,
+                            host = loadedClient.host,
+                            port = loadedClient.port,
+                            pin = loadedClient.pin,
+                            clientId = loadedClient.clientId,
+                            reconnectToken = loadedClient.reconnectToken,
+                            expiresAtEpochMs = loadedClient.expiresAtEpochMs,
+                        )
+                    }
+                    if (loadedHost != null && recoverableHostSession == null) {
+                        recoverableHostSession = loadedHost
+                    }
+                }
+            }
+        }
+    }
 
     private fun str(@StringRes id: Int) = getApplication<Application>().getString(id)
     private fun nowElapsedMs(): Long = SystemClock.elapsedRealtime()
@@ -354,14 +395,80 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         syncTimerPauseState()
     }
 
-    fun goHome() { leave(preserveReconnect = screen == Screen.JOIN) }
+    fun goHome() {
+        val keepReconnect = screen == Screen.JOIN
+        leave(preserveReconnect = keepReconnect, wipeDiskSession = !keepReconnect)
+    }
 
     fun dismissReconnectTarget() {
+        clearClientReconnectState()
+    }
+
+    fun discardHostRecovery() {
+        clearHostRecoveryState()
+    }
+
+    fun clearLocalSessionAndMatchData() {
+        discardSavedMatch()
+        clearClientReconnectState()
+        clearHostRecoveryState()
+        status = Status(R.string.local_data_cleared)
+    }
+
+    private fun persistClientReconnectAsync(target: ReconnectTarget) {
+        val now = System.currentTimeMillis()
+        val expiry = if (target.expiresAtEpochMs > 0L) {
+            target.expiresAtEpochMs
+        } else {
+            now + HostSessionRegistry.DEFAULT_TOKEN_TTL_MS
+        }
+        val record = PersistedClientReconnect(
+            roomId = target.roomId,
+            host = target.host,
+            port = target.port,
+            pin = target.pin,
+            clientId = target.clientId.ifBlank { myClientId.ifBlank { "client" } },
+            reconnectToken = target.reconnectToken,
+            expiresAtEpochMs = expiry,
+            savedAtEpochMs = now,
+        )
+        viewModelScope.launch(Dispatchers.IO) {
+            persistenceMutex.withLock {
+                sessionStore.saveClientReconnect(record)
+            }
+        }
+    }
+
+    private fun clearClientReconnectState() {
         reconnectTarget = null
+        viewModelScope.launch(Dispatchers.IO) {
+            persistenceMutex.withLock {
+                sessionStore.clearClientReconnect()
+            }
+        }
+    }
+
+    private fun clearHostRecoveryState() {
+        recoverableHostSession = null
+        viewModelScope.launch(Dispatchers.IO) {
+            persistenceMutex.withLock {
+                sessionStore.clearHostSession()
+            }
+        }
     }
 
     fun updateJoinPin(raw: String) {
-        joinPin = raw.filter { it in '0'..'9' }.take(4)
+        joinPin = raw.mapNotNull { ch ->
+            when (ch) {
+                in '0'..'9' -> ch
+                in '০'..'৯' -> ('0'.code + (ch.code - '০'.code)).toChar()
+                else -> null
+            }
+        }.joinToString("").take(4)
+    }
+
+    fun updateLanguagePref(tag: String) {
+        prefs.languageTag = tag.ifEmpty { "bn" }
     }
 
     fun refreshBtEnvironmentState() {
@@ -505,6 +612,49 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         startLocal()
     }
 
+    /** Dedicated "Play vs Computer" mode card starter (Human RED vs 3 smart AI bots or configurable in Lobby). */
+    fun startVsComputer() {
+        updateRules(
+            rules.copy(
+                teamPlay = false,
+                partnerSharedControl = false,
+                quickMode = false,
+                startWithOneOut = false,
+            ),
+        )
+        leave()
+        mode = Mode.LOCAL
+        seats = listOf(
+            Seat(PlayerColor.RED, playerName, SeatType.LOCAL, HOST_ID, playerAvatar, isProfile = true),
+            aiSeat(PlayerColor.GREEN, 1),
+            aiSeat(PlayerColor.YELLOW, 2),
+            aiSeat(PlayerColor.BLUE, 3),
+        )
+        screen = Screen.LOBBY
+    }
+
+    /** Dedicated "Pass & Play" mode card starter (2 human players pre-seated on this device, expandable to 4). */
+    fun startPassAndPlay() {
+        updateRules(
+            rules.copy(
+                teamPlay = false,
+                partnerSharedControl = false,
+                quickMode = false,
+                startWithOneOut = false,
+            ),
+        )
+        leave()
+        mode = Mode.LOCAL
+        val p2Name = "${str(R.string.player)} 2"
+        seats = listOf(
+            Seat(PlayerColor.RED, playerName, SeatType.LOCAL, HOST_ID, playerAvatar, isProfile = true),
+            Seat(PlayerColor.GREEN),
+            Seat(PlayerColor.YELLOW, p2Name, SeatType.LOCAL, HOST_ID, "🔥", isProfile = false),
+            Seat(PlayerColor.BLUE),
+        )
+        screen = Screen.LOBBY
+    }
+
     fun startLocal() {
         leave()
         mode = Mode.LOCAL
@@ -624,6 +774,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         chatBubbles.clear()
         screen = Screen.GAME
         persistLocalMatchIfNeeded(state)
+        persistHostSessionIfNeeded(state)
         if (mode == Mode.HOST) broadcast(Msg.Start(active, rules, state))
         startTurnTimer()
         runAutomation()
@@ -756,6 +907,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             playEventFeedback(s, rolledNow = s.rollId != prevRollId)
         }
         persistLocalMatchIfNeeded(s)
+        persistHostSessionIfNeeded(s)
         if (s.phase == Phase.OVER && !matchStatsRecorded) {
             matchStatsRecorded = true
             undoController.clear()
@@ -842,12 +994,40 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     private fun persistLocalMatchIfNeeded(s: GameState) {
         if (mode != Mode.LOCAL) return
         if (s.phase == Phase.OVER) {
-            prefs.savedMatch = null
             savedMatch = null
+            viewModelScope.launch(Dispatchers.IO) { prefs.savedMatch = null }
         } else {
             val snapshot = SavedLocalMatch(seats = gameSeats, rules = rules, state = s)
-            prefs.savedMatch = snapshot
             savedMatch = snapshot
+            viewModelScope.launch(Dispatchers.IO) { prefs.savedMatch = snapshot }
+        }
+    }
+
+    /**
+     * Atomically persists encrypted Wi-Fi Host recovery state off the Main Thread (Phase 4 Section 3).
+     * Automatically wipes the snapshot when the match concludes ([Phase.OVER]).
+     */
+    private fun persistHostSessionIfNeeded(s: GameState) {
+        if (mode != Mode.HOST || transportKind != TransportKind.WIFI) return
+        if (s.phase == Phase.OVER) {
+            clearHostRecoveryState()
+            return
+        }
+        val now = System.currentTimeMillis()
+        val snapshot = PersistedHostSession(
+            registry = sessionRegistry.exportSnapshot(),
+            rules = rules,
+            lobbySeats = seats,
+            gameSeats = gameSeats,
+            gameState = s,
+            savedAtEpochMs = now,
+            expiresAtEpochMs = now + SecureSessionStore.HOST_SNAPSHOT_TTL_MS,
+        )
+        recoverableHostSession = null
+        viewModelScope.launch(Dispatchers.IO) {
+            persistenceMutex.withLock {
+                sessionStore.saveHostSession(snapshot)
+            }
         }
     }
 
@@ -1004,12 +1184,14 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun startHosting(kind: TransportKind) {
-        leave(preserveReconnect = false)
+        clearHostRecoveryState()
+        leave(preserveReconnect = false, wipeDiskSession = true)
         mode = Mode.HOST
         transportKind = kind
         myClientId = HOST_ID
         roomPin = if (kind == TransportKind.WIFI) RoomSecurity.generatePin() else ""
         sessionRegistry = HostSessionRegistry(roomPin = roomPin)
+        activeHostRoomId = sessionRegistry.roomId
         connectedPlayers = emptyList()
         seats = listOf(
             Seat(PlayerColor.RED, playerName, SeatType.LOCAL, HOST_ID, playerAvatar, isProfile = true),
@@ -1022,17 +1204,90 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         if (kind == TransportKind.WIFI) {
             startKeepaliveLoop()
         }
+        launchHostAcceptLoop(kind, roomPin)
+    }
+
+    /**
+     * Restores an interrupted Wi-Fi hosted match after Android process death (Phase 4 Section 3).
+     * Guards against duplicate sessions via [activeHostRoomId], re-validates snapshot integrity,
+     * preserves the original 4-digit [roomPin] & client reconnection tokens, and temporarily
+     * places disconnected remote seats on AI grace standby until clients reconnect.
+     */
+    fun restoreHostSession() {
+        val snap = recoverableHostSession ?: return
+        if (mode == Mode.HOST && activeHostRoomId == snap.registry.roomId && hostTransport != null) {
+            // Prevent duplicate host sessions for the same roomId
+            screen = Screen.GAME
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (!sessionStore.isValidHostSnapshot(snap) || now > snap.expiresAtEpochMs) {
+            clearHostRecoveryState()
+            status = Status(R.string.reject_token_expired)
+            return
+        }
+
+        leave(preserveReconnect = false, wipeDiskSession = false)
+        mode = Mode.HOST
+        transportKind = TransportKind.WIFI
+        myClientId = HOST_ID
+        roomPin = snap.registry.roomPin
+        sessionRegistry = HostSessionRegistry.fromSnapshot(snap.registry)
+        activeHostRoomId = sessionRegistry.roomId
+
+        val aiSuffix = str(R.string.computer)
+        val restoredGameSeats = snap.gameSeats.map { seat ->
+            if (seat.owner.startsWith("c")) {
+                val sess = sessionRegistry.sessionFor(seat.owner)
+                if (sess != null && !sess.kicked) {
+                    seat.copy(
+                        type = SeatType.AI,
+                        owner = sess.clientId,
+                        name = "${sess.name} ($aiSuffix)",
+                        avatar = "🤖",
+                        isProfile = false,
+                    )
+                } else {
+                    seat.copy(type = SeatType.AI, owner = HOST_ID, isProfile = false)
+                }
+            } else {
+                seat
+            }
+        }
+
+        rules = snap.rules
+        engine = GameEngine(snap.rules)
+        seats = snap.lobbySeats
+        gameSeats = restoredGameSeats
+        game = snap.gameState
+        matchStatsRecorded = false
+        recoverableHostSession = null
+        undoController.clear()
+        chatBubbles.clear()
+        refreshConnectedPlayers()
+        hostInfo = ""
+        screen = Screen.GAME
+        status = Status(R.string.host_recovered_status, roomPin)
+
+        startKeepaliveLoop()
+        launchHostAcceptLoop(TransportKind.WIFI, roomPin)
+        startTurnTimer()
+        runAutomation(disconnectGraceMs = HOST_RECOVERY_GRACE_MS)
+    }
+
+    private fun launchHostAcceptLoop(kind: TransportKind, pinForWifi: String) {
+        acceptJob?.cancel()
         acceptJob = viewModelScope.launch {
             val transport = try {
                 withContext(Dispatchers.IO) {
                     when (kind) {
-                        TransportKind.WIFI -> Lan.Host(getApplication(), playerName)
+                        TransportKind.WIFI -> Lan.Host(getApplication(), playerName, pinForWifi)
                         TransportKind.BLUETOOTH -> Bt.Host(getApplication())
                     }
                 }
             } catch (e: Exception) {
                 status = Status(R.string.host_failed, e.message ?: "")
-                leave(preserveReconnect = false)
+                leave(preserveReconnect = false, wipeDiskSession = false)
                 return@launch
             }
             hostTransport = transport
@@ -1080,6 +1335,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
         val curGame = game
         if (inGame && curGame != null) {
+            persistHostSessionIfNeeded(curGame)
             broadcast(Msg.State(gameSeats, curGame))
             runAutomation()
         } else {
@@ -1156,6 +1412,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                                 clientId = outcome.session.clientId,
                                 reconnectToken = outcome.session.reconnectToken,
                                 reconnected = false,
+                                roomId = sessionRegistry.roomId,
+                                tokenExpiresAtMs = outcome.session.tokenExpiresAtMs,
                             ),
                         )
                         status = Status(R.string.player_joined, outcome.session.name)
@@ -1175,10 +1433,13 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                                 clientId = outcome.session.clientId,
                                 reconnectToken = outcome.session.reconnectToken,
                                 reconnected = true,
+                                roomId = sessionRegistry.roomId,
+                                tokenExpiresAtMs = outcome.session.tokenExpiresAtMs,
                             ),
                         )
                         val curGame = game
                         if (curGame != null) {
+                            persistHostSessionIfNeeded(curGame)
                             link.send(Msg.Start(seats = gameSeats, rules = rules, state = curGame))
                             val others = links.filter { it !== link && !it.isClosed && it.clientId.isNotEmpty() }
                             val stateMsg = Msg.State(gameSeats, curGame)
@@ -1268,6 +1529,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             )
             val curGame = game
             if (curGame != null) {
+                persistHostSessionIfNeeded(curGame)
                 broadcast(Msg.State(gameSeats, curGame))
                 runAutomation(disconnectGraceMs = RECONNECT_AI_GRACE_MS)
             }
@@ -1372,18 +1634,27 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             status = Status(R.string.pin_required_hint)
             return
         }
-        val matchingToken = reconnectTarget?.takeIf { it.host == cleanHost && it.port == port }?.reconnectToken.orEmpty()
+        val now = System.currentTimeMillis()
+        val matchingToken = reconnectTarget?.takeIf {
+            (it.expiresAtEpochMs <= 0L || now <= it.expiresAtEpochMs) &&
+                ((it.host == cleanHost && it.port == port) || it.pin == pinToUse)
+        }?.reconnectToken.orEmpty()
         pendingClientEndpoint = cleanHost to port
         transportKind = TransportKind.WIFI
         join(
             pin = pinToUse,
             reconnectToken = matchingToken,
-            connect = { Lan.connect(cleanHost, port) },
+            connect = { Lan.connect(cleanHost, port, pinToUse) },
         )
     }
 
     fun reconnectToMatch() {
         val target = reconnectTarget ?: return
+        if (target.expiresAtEpochMs > 0L && System.currentTimeMillis() > target.expiresAtEpochMs) {
+            clearClientReconnectState()
+            status = Status(R.string.reject_token_expired)
+            return
+        }
         transportKind = TransportKind.WIFI
         joinPin = target.pin
         pendingClientEndpoint = target.host to target.port
@@ -1393,7 +1664,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         join(
             pin = target.pin,
             reconnectToken = target.reconnectToken,
-            connect = { Lan.connect(target.host, target.port) },
+            connect = { Lan.connect(target.host, target.port, target.pin) },
         )
     }
 
@@ -1420,6 +1691,21 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val link = try {
                 connect()
+            } catch (e: HandshakeFailureException) {
+                connecting = false
+                clientRejectedOrKicked = true
+                status = Status(
+                    when (e.reason) {
+                        RejectReason.BAD_PIN -> R.string.reject_bad_pin
+                        RejectReason.VERSION -> R.string.reject_version
+                        RejectReason.AUTH_FAILED -> R.string.reject_auth_failed
+                        RejectReason.RATE_LIMITED -> R.string.reject_rate_limited
+                        else -> R.string.connect_failed
+                    },
+                    if (e.reason in setOf(RejectReason.BAD_PIN, RejectReason.VERSION, RejectReason.AUTH_FAILED, RejectReason.RATE_LIMITED)) "" else e.reason,
+                )
+                if (screen == Screen.JOIN && transportKind == TransportKind.WIFI) startLanDiscovery()
+                return@launch
             } catch (e: Exception) {
                 connecting = false
                 status = Status(R.string.connect_failed, e.message ?: "")
@@ -1458,14 +1744,25 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 connecting = false
                 myClientId = msg.clientId
                 if (transportKind == TransportKind.WIFI && msg.reconnectToken.isNotEmpty()) {
-                    val ep = pendingClientEndpoint
-                    if (ep != null) {
-                        reconnectTarget = ReconnectTarget(
+                    val ep = pendingClientEndpoint ?: reconnectTarget?.let { it.host to it.port }
+                    val pinToSave = joinPin.ifEmpty { reconnectTarget?.pin.orEmpty() }
+                    if (ep != null && RoomSecurity.isWellFormedPin(pinToSave)) {
+                        val expiry = if (msg.tokenExpiresAtMs > 0L) {
+                            msg.tokenExpiresAtMs
+                        } else {
+                            System.currentTimeMillis() + HostSessionRegistry.DEFAULT_TOKEN_TTL_MS
+                        }
+                        val updatedTarget = ReconnectTarget(
+                            roomId = msg.roomId,
                             host = ep.first,
                             port = ep.second,
-                            pin = joinPin.ifEmpty { reconnectTarget?.pin.orEmpty() },
+                            pin = pinToSave,
+                            clientId = msg.clientId,
                             reconnectToken = msg.reconnectToken,
+                            expiresAtEpochMs = expiry,
                         )
+                        reconnectTarget = updatedTarget
+                        persistClientReconnectAsync(updatedTarget)
                     }
                 }
                 if (msg.reconnected) {
@@ -1498,7 +1795,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 gameSeats = msg.seats
                 game = msg.state
                 matchStatsRecorded = msg.state.phase == Phase.OVER
-                if (msg.state.phase == Phase.OVER) reconnectTarget = null
+                if (msg.state.phase == Phase.OVER) clearClientReconnectState()
                 undoController.clear()
                 chatBubbles.clear()
                 if (screen != Screen.RULES) screen = Screen.GAME else screenBeforeRules = Screen.GAME
@@ -1519,7 +1816,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                     playEventFeedback(msg.state, rolledNow = msg.state.rollId != prevRollId)
                 }
                 if (msg.state.phase == Phase.OVER) {
-                    reconnectTarget = null
+                    clearClientReconnectState()
                     if (!matchStatsRecorded) {
                         matchStatsRecorded = true
                         recordMatchStats(msg.state)
@@ -1539,15 +1836,15 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             is Msg.Kicked -> {
                 connecting = false
                 clientRejectedOrKicked = true
-                reconnectTarget = null
+                clearClientReconnectState()
                 status = Status(R.string.kicked_by_host)
                 clientLink?.close("kicked")
             }
             is Msg.Reject -> {
                 connecting = false
                 clientRejectedOrKicked = true
-                if (msg.reason in setOf(RejectReason.KICKED, RejectReason.RECONNECT_FAILED, RejectReason.GAME_ENDED)) {
-                    reconnectTarget = null
+                if (msg.reason in TERMINAL_REJECT_REASONS) {
+                    clearClientReconnectState()
                 }
                 status = Status(
                     when (msg.reason) {
@@ -1557,6 +1854,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                         RejectReason.KICKED -> R.string.kicked_by_host
                         RejectReason.RECONNECT_FAILED -> R.string.reject_reconnect_failed
                         RejectReason.GAME_ENDED -> R.string.reject_game_ended
+                        RejectReason.TOKEN_EXPIRED -> R.string.reject_token_expired
+                        RejectReason.TOKEN_REVOKED -> R.string.reject_token_revoked
+                        RejectReason.AUTH_FAILED -> R.string.reject_auth_failed
                         else -> R.string.reject_version
                     },
                 )
@@ -1564,7 +1864,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             }
             is Msg.Bye -> {
                 hostSentBye = true
-                reconnectTarget = null
+                clearClientReconnectState()
                 status = Status(R.string.host_left)
             }
             else -> {}
@@ -1595,7 +1895,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             status = Status(
                 if (link.closeReason == Link.REASON_TIMEOUT) R.string.connection_timeout else R.string.disconnected_can_reconnect,
             )
-            leave(preserveReconnect = true, targetScreen = Screen.JOIN)
+            leave(preserveReconnect = true, wipeDiskSession = false, targetScreen = Screen.JOIN)
             transportKind = TransportKind.WIFI
             startLanDiscovery()
         } else {
@@ -1604,7 +1904,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                     if (link.closeReason == Link.REASON_TIMEOUT) R.string.connection_timeout else R.string.disconnected,
                 )
             }
-            leave(preserveReconnect = false)
+            leave(preserveReconnect = false, wipeDiskSession = true)
         }
     }
 
@@ -1621,7 +1921,12 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     // =================================================================== teardown
 
-    fun leave(preserveReconnect: Boolean = false, targetScreen: Screen = Screen.HOME) {
+    fun leave(
+        preserveReconnect: Boolean = false,
+        wipeDiskSession: Boolean = !preserveReconnect,
+        targetScreen: Screen = Screen.HOME,
+    ) {
+        val wasHost = mode == Mode.HOST
         autoJob?.cancel()
         timerJob?.cancel()
         turnTimer = timerController.stop()
@@ -1650,11 +1955,19 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         sessionRegistry.clear()
+        activeHostRoomId = ""
         connectedPlayers = emptyList()
         connectedCount = 0
         connecting = false
         roomPin = ""
-        if (!preserveReconnect) {
+        if (wipeDiskSession) {
+            if (wasHost) {
+                clearHostRecoveryState()
+            }
+            if (!preserveReconnect) {
+                clearClientReconnectState()
+            }
+        } else if (!preserveReconnect) {
             reconnectTarget = null
         }
         game = null
@@ -1666,7 +1979,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
-        leave(preserveReconnect = false)
+        // Do NOT wipe encrypted disk sessions on ViewModel disposal / OS process kill so
+        // persistent client reconnection & host process recovery succeed on next launch!
+        leave(preserveReconnect = true, wipeDiskSession = false)
         sfx.release()
         super.onCleared()
     }
@@ -1676,10 +1991,18 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         private const val ROLL_DELAY = 760L
         private const val MOVE_DELAY = 820L
         private const val RECONNECT_AI_GRACE_MS = 3_500L
+        private const val HOST_RECOVERY_GRACE_MS = 8_000L
         private const val KEEPALIVE_FG_INTERVAL_MS = 10_000L
         private const val KEEPALIVE_BG_INTERVAL_MS = 20_000L
         private const val KEEPALIVE_FG_TIMEOUT_MS = 28_000L
         private const val KEEPALIVE_BG_TIMEOUT_MS = 45_000L
+        private val TERMINAL_REJECT_REASONS = setOf(
+            RejectReason.KICKED,
+            RejectReason.RECONNECT_FAILED,
+            RejectReason.GAME_ENDED,
+            RejectReason.TOKEN_EXPIRED,
+            RejectReason.TOKEN_REVOKED,
+        )
     }
 }
 

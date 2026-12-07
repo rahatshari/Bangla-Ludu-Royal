@@ -592,6 +592,7 @@ fun LudoBoard(
     val activeMoveSpec = if (state.version != settledVersion) moveSpec else null
     val isAnimatingMove = activeMoveSpec != null
     val boardCacheHolder = remember { BoardCacheHolder() }
+    val reusablePinPath = remember { Path() }
 
     // Stationary layout computed ONLY when state or rules change (0 recompositions during hop/capture frames!)
     val stationaryLayout = remember(state, rules) { layoutTokens(state, rules, emptyMap()) }
@@ -627,15 +628,19 @@ fun LudoBoard(
     Box(
         modifier
             .aspectRatio(1f)
-            .shadow(10.dp, RoundedCornerShape(16.dp))
-            .clip(RoundedCornerShape(16.dp))
-            .border(4.dp, palette.boardFrame, RoundedCornerShape(16.dp))
-            .padding(2.dp),
+            .shadow(14.dp, RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(14.dp))
+            .border(
+                width = 4.5.dp,
+                brush = Brush.verticalGradient(listOf(LudoColors.GoldLight, palette.boardFrame, Color(0xFF92400E))),
+                shape = RoundedCornerShape(14.dp),
+            )
+            .padding(3.dp),
     ) {
         Box(
             Modifier
                 .fillMaxSize()
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(10.dp))
                 .pointerInput(Unit) {
                     detectTapGestures { tap ->
                         val cell = size.width / 15f
@@ -773,6 +778,7 @@ fun LudoBoard(
                             drawModernPawn(
                                 td = td,
                                 cell = cell,
+                                pinPath = reusablePinPath,
                                 highlight = if (isMovable) pulse else null,
                                 partnerLinkAccent = if (isPartnerMovable) activeTurnColor else null,
                                 extraScale = td.scale,
@@ -819,41 +825,50 @@ private fun DrawScope.drawCachedBoard(
     val cell = cached.cell
     drawRect(palette.boardSurface)
 
-    // 1. Cached Yards
+    // 1. Cached 4-Color Home Quadrants with Crisp White Recessed Court & 3D Base Pads (Reference 2 style)
+    val crispInnerCorner = CornerRadius(cell * 0.22f)
     for (y in cached.yards) {
         drawRect(brush = y.yardBrush, topLeft = y.topLeft, size = y.yardSize)
         if (y.color == activeTurnColor) {
             drawRect(
-                color = Color.White.copy(alpha = 0.38f),
+                color = Color.White.copy(alpha = 0.55f),
                 topLeft = y.glowTopLeft,
                 size = y.glowSize,
                 style = cached.activeYardStroke,
             )
         } else if (teamPlay && y.color.teamId == activeTurnColor.teamId) {
-            // Subtle partner-yard synergy border in 2v2 Team Play
             drawRect(
-                color = activeTurnColor.uiLight.copy(alpha = 0.28f),
+                color = activeTurnColor.uiLight.copy(alpha = 0.34f),
                 topLeft = y.glowTopLeft,
                 size = y.glowSize,
-                style = Stroke(cell * 0.08f),
+                style = Stroke(cell * 0.09f),
             )
         }
         drawRoundRect(
-            color = Color.Black.copy(alpha = 0.14f),
+            color = Color.Black.copy(alpha = 0.18f),
             topLeft = y.innerShadowTopLeft,
             size = y.innerSize,
-            cornerRadius = y.innerCornerRadius,
+            cornerRadius = crispInnerCorner,
         )
         drawRoundRect(
             color = palette.yardInner,
             topLeft = y.innerTopLeft,
             size = y.innerSize,
-            cornerRadius = y.innerCornerRadius,
+            cornerRadius = crispInnerCorner,
+        )
+        drawRoundRect(
+            color = y.color.uiDark.copy(alpha = 0.35f),
+            topLeft = y.innerTopLeft,
+            size = y.innerSize,
+            cornerRadius = crispInnerCorner,
+            style = Stroke(cell * 0.045f),
         )
         for (padCenter in y.padCenters) {
-            drawCircle(y.color.ui.copy(alpha = 0.18f * y.alpha), cell * 0.56f, padCenter)
-            drawCircle(y.color.ui.copy(alpha = 0.85f * y.alpha), cell * 0.56f, padCenter, style = cached.padStroke)
-            drawCircle(y.color.uiLight.copy(alpha = 0.25f * y.alpha), cell * 0.30f, padCenter)
+            // Vibrant 3D circular token pad matching Reference 2 yard spots
+            drawCircle(Color.Black.copy(alpha = 0.14f * y.alpha), cell * 0.56f, padCenter + Offset(0f, cell * 0.04f))
+            drawCircle(y.color.ui.copy(alpha = 0.90f * y.alpha), cell * 0.54f, padCenter)
+            drawCircle(y.color.uiDark.copy(alpha = 0.55f * y.alpha), cell * 0.54f, padCenter, style = cached.padStroke)
+            drawCircle(Color.White.copy(alpha = 0.26f * y.alpha), cell * 0.36f, padCenter)
         }
     }
 
@@ -863,10 +878,10 @@ private fun DrawScope.drawCachedBoard(
         drawRect(palette.boardLine, tc.topLeft, cached.cellSize, style = cached.gridStroke)
         if (tc.starPath != null) {
             if (tc.isSafeStar) {
-                drawPath(tc.starPath, palette.starColor.copy(alpha = 0.55f))
-                drawPath(tc.starPath, palette.starColor, style = cached.starStroke)
+                drawPath(tc.starPath, palette.starColor.copy(alpha = 0.18f))
+                drawPath(tc.starPath, palette.starColor, style = Stroke(cell * 0.055f))
             } else if (tc.isStartStar) {
-                drawPath(tc.starPath, Color.White.copy(alpha = 0.88f))
+                drawPath(tc.starPath, Color.White.copy(alpha = 0.92f))
             }
         }
         if (tc.arrowColor != null && tc.arrowHeadPath != null) {
@@ -878,14 +893,14 @@ private fun DrawScope.drawCachedBoard(
     // 3. Cached Home Columns
     for (hc in cached.homeCells) {
         drawRect(hc.outerColor, hc.topLeft, cached.cellSize)
-        drawRect(Color.White.copy(alpha = 0.22f), hc.innerTopLeft, hc.innerSize)
+        drawRect(Color.White.copy(alpha = 0.16f), hc.innerTopLeft, hc.innerSize)
         drawRect(palette.boardLine, hc.topLeft, cached.cellSize, style = cached.gridStroke)
     }
 
-    // 4. Cached Center Home Triangles + Medallion
+    // 4. Cached Center Home Triangles + Royal Medallion
     for (tri in cached.triangles) {
         drawPath(path = tri.path, brush = tri.brush)
-        drawPath(tri.path, Color.White.copy(alpha = 0.45f), style = cached.triBorderStroke)
+        drawPath(tri.path, Color.White.copy(alpha = 0.55f), style = cached.triBorderStroke)
     }
 
     // 5. Subtle Team 2v2 Diagonal Link Indicator across Center Medallion
@@ -893,7 +908,7 @@ private fun DrawScope.drawCachedBoard(
         val activeYard = cached.yards.first { it.color == activeTurnColor }
         val partnerYard = cached.yards.first { it.color == activeTurnColor.partner }
         drawLine(
-            color = Color.White.copy(alpha = 0.42f),
+            color = Color.White.copy(alpha = 0.45f),
             start = activeYard.teamAnchor,
             end = partnerYard.teamAnchor,
             strokeWidth = cell * 0.055f,
@@ -906,62 +921,137 @@ private fun DrawScope.drawCachedBoard(
         drawCircle(Color.White, cell * 0.13f, partnerYard.teamAnchor, style = Stroke(cell * 0.03f))
     }
 
-    drawCircle(Color(0xFF1E293B).copy(alpha = 0.35f), cell * 0.48f, cached.centerShadowOffset)
-    drawCircle(LudoColors.Gold, cell * 0.44f, cached.centerPoint)
-    drawCircle(Color(0xFFFEF3C7), cell * 0.36f, cached.centerPoint, style = cached.medallionRingStroke)
+    drawCircle(Color(0xFF0F172A).copy(alpha = 0.36f), cell * 0.44f, cached.centerShadowOffset)
+    drawCircle(LudoColors.Gold, cell * 0.40f, cached.centerPoint)
+    drawCircle(Color(0xFFFEF3C7), cell * 0.33f, cached.centerPoint, style = cached.medallionRingStroke)
     drawPath(cached.centerStarPath, Color.White)
 }
 
+/**
+ * Draws a glossy 3D Teardrop / Pin-Drop Ludo Pawn matching Reference Screenshot 2,
+ * reusing [pinPath] so zero heap objects are allocated per animation frame!
+ */
 private fun DrawScope.drawModernPawn(
     td: TokenDraw,
     cell: Float,
+    pinPath: Path,
     highlight: Float?,
     partnerLinkAccent: PlayerColor? = null,
     extraScale: Float = 1f,
 ) {
-    // Subtle vertical hover lift for selectable tokens so selection state is crystal clear
-    val hoverLift = if (highlight != null) -cell * 0.045f * highlight else 0f
-    val c = Offset(td.pos.x * cell, td.pos.y * cell + hoverLift)
-    val groundShadowCenter = Offset(td.pos.x * cell + td.radius * cell * 0.10f, td.pos.y * cell + td.radius * cell * 0.22f)
+    val hoverLift = if (highlight != null) -cell * 0.065f * highlight else 0f
+    val basePos = Offset(td.pos.x * cell, td.pos.y * cell + cell * 0.13f)
+    val tipPos = Offset(td.pos.x * cell, td.pos.y * cell + cell * 0.13f + hoverLift)
     val r = td.radius * cell * extraScale
+    val headCenter = Offset(tipPos.x, tipPos.y - r * 1.12f)
+    val headR = r * 0.88f
 
+    // 1. Safe-pair / blockade golden aura on base
     if (td.shielded) {
-        drawCircle(LudoColors.Gold.copy(alpha = 0.32f), r * 1.35f, c)
-        drawCircle(LudoColors.Gold, r * 1.28f, c, style = Stroke(cell * 0.055f))
+        drawCircle(LudoColors.Gold.copy(alpha = 0.35f), r * 1.25f, basePos)
+        drawCircle(LudoColors.Gold, r * 1.16f, basePos, style = Stroke(cell * 0.055f))
     }
 
+    // 2. Pulsing turn-selectable target ring on board square
     if (highlight != null) {
-        val ringRadius = r * (1.36f + highlight * 0.30f)
+        val ringRadius = r * (1.18f + highlight * 0.32f)
         val haloColor = partnerLinkAccent?.uiLight ?: LudoColors.Gold
-        drawCircle(haloColor.copy(alpha = highlight * 0.38f), ringRadius, c)
-        drawCircle(Color.White.copy(alpha = 0.94f), r * 1.36f, c, style = Stroke(cell * 0.075f))
+        drawCircle(haloColor.copy(alpha = highlight * 0.42f), ringRadius, basePos)
+        drawCircle(Color.White.copy(alpha = 0.96f), r * 1.12f, basePos, style = Stroke(cell * 0.07f))
         drawCircle(
             color = (partnerLinkAccent?.ui ?: td.color.uiDark).copy(alpha = highlight),
             radius = ringRadius,
-            center = c,
-            style = Stroke(cell * 0.06f),
+            center = basePos,
+            style = Stroke(cell * 0.055f),
         )
     }
 
-    drawCircle(Color.Black.copy(alpha = 0.30f), r * 0.96f, groundShadowCenter)
-    drawCircle(Color.White, r, c)
+    // 3. Ground contact ring & soft drop shadow (Reference 2 colored ring under pin tip)
+    drawOval(
+        color = Color.Black.copy(alpha = 0.32f),
+        topLeft = Offset(basePos.x - r * 0.72f, basePos.y - r * 0.28f),
+        size = Size(r * 1.44f, r * 0.62f),
+    )
+    drawCircle(
+        color = td.color.uiDark.copy(alpha = 0.85f),
+        radius = r * 0.50f,
+        center = basePos,
+        style = Stroke(cell * 0.055f),
+    )
 
+    // 4. 3D White/Silver Teardrop Pin Body (Reference 2 iconic pin silhouette)
+    pinPath.reset()
+    pinPath.moveTo(tipPos.x, tipPos.y)
+    pinPath.cubicTo(
+        tipPos.x - headR * 0.56f,
+        tipPos.y - r * 0.38f,
+        headCenter.x - headR * 1.05f,
+        headCenter.y + headR * 0.52f,
+        headCenter.x - headR * 0.98f,
+        headCenter.y,
+    )
+    pinPath.cubicTo(
+        headCenter.x - headR * 0.98f,
+        headCenter.y - headR * 0.62f,
+        headCenter.x - headR * 0.54f,
+        headCenter.y - headR * 1.02f,
+        headCenter.x,
+        headCenter.y - headR * 1.02f,
+    )
+    pinPath.cubicTo(
+        headCenter.x + headR * 0.54f,
+        headCenter.y - headR * 1.02f,
+        headCenter.x + headR * 0.98f,
+        headCenter.y - headR * 0.62f,
+        headCenter.x + headR * 0.98f,
+        headCenter.y,
+    )
+    pinPath.cubicTo(
+        headCenter.x + headR * 1.05f,
+        headCenter.y + headR * 0.52f,
+        tipPos.x + headR * 0.56f,
+        tipPos.y - r * 0.38f,
+        tipPos.x,
+        tipPos.y,
+    )
+    pinPath.close()
+
+    // Pin shell gradient (bright white-left to cool silver-right for 3D cylindrical volume)
+    drawPath(
+        path = pinPath,
+        brush = Brush.horizontalGradient(
+            colors = listOf(Color(0xFFFFFFFF), Color(0xFFF1F5F9), Color(0xFFCBD5E1)),
+            startX = headCenter.x - headR,
+            endX = headCenter.x + headR,
+        ),
+    )
+    drawPath(
+        path = pinPath,
+        color = Color(0xFF334155),
+        style = Stroke(width = cell * 0.042f),
+    )
+
+    // 5. Inner Glossy Colored 3D Gem Sphere inside Pin Head
+    val gemR = headR * 0.64f
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(td.color.uiLight, td.color.ui, td.color.uiDark),
-            center = c - Offset(r * 0.28f, r * 0.30f),
-            radius = r * 1.35f,
+            center = headCenter - Offset(gemR * 0.30f, gemR * 0.32f),
+            radius = gemR * 1.45f,
         ),
-        radius = r * 0.86f,
-        center = c,
+        radius = gemR,
+        center = headCenter,
     )
-
-    drawCircle(Color.White.copy(alpha = 0.85f), r * 0.44f, c, style = Stroke(r * 0.16f))
-    drawCircle(Color.White.copy(alpha = 0.65f), r * 0.20f, c - Offset(r * 0.24f, r * 0.26f))
-    drawCircle(td.color.uiDark.copy(alpha = 0.65f), r, c, style = Stroke(cell * 0.035f))
+    drawCircle(td.color.uiDark.copy(alpha = 0.75f), gemR, headCenter, style = Stroke(cell * 0.025f))
+    // Specular white highlight dot on gem
+    drawCircle(
+        color = Color.White.copy(alpha = 0.78f),
+        radius = gemR * 0.27f,
+        center = headCenter - Offset(gemR * 0.28f, gemR * 0.30f),
+    )
 }
 
-// =================================================================== 3D Beveled Dice with Soft Impact Shadow
+// =================================================================== 3D Glossy Beveled Dice (Reference 2 Style)
 
 private val pipLayout = mapOf(
     1 to listOf(Offset(.5f, .5f)),
@@ -1001,7 +1091,6 @@ fun Dice(
             }
             shown = if (value in 1..6) value else 6
             rotation.animateTo(360f, tween(90))
-            // Soft landing impact squash-and-settle + expanding soft shadow halo
             coroutineScope {
                 launch {
                     bounce.animateTo(0.93f, tween(65, easing = FastOutSlowInEasing))
@@ -1022,20 +1111,19 @@ fun Dice(
     )
 
     Box(
-        modifier = Modifier.size(size + 10.dp),
+        modifier = Modifier.size(size + 8.dp),
         contentAlignment = Alignment.Center,
     ) {
-        // Soft ground impact shadow & landing halo rendered strictly in Draw Phase
         Canvas(Modifier.fillMaxSize()) {
             val b = bounce.value
             val lr = landingRing.value
-            val shadowRadius = (this.size.minDimension * 0.44f) * (2f - b.coerceIn(0.88f, 1.25f))
-            val shadowAlpha = if (b > 1.05f) 0.16f else 0.30f
+            val shadowRadius = (this.size.minDimension * 0.45f) * (2f - b.coerceIn(0.88f, 1.25f))
+            val shadowAlpha = if (b > 1.05f) 0.18f else 0.34f
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
                         Color.Black.copy(alpha = shadowAlpha),
-                        color.copy(alpha = shadowAlpha * 0.45f),
+                        color.copy(alpha = shadowAlpha * 0.55f),
                         Color.Transparent,
                     ),
                     center = Offset(this.size.width * 0.5f, this.size.height * 0.58f),
@@ -1045,32 +1133,33 @@ fun Dice(
                 center = Offset(this.size.width * 0.5f, this.size.height * 0.58f),
             )
             if (lr < 1f) {
-                val rAlpha = (1f - lr) * 0.45f
+                val rAlpha = (1f - lr) * 0.55f
                 drawCircle(
-                    color = color.copy(alpha = rAlpha),
-                    radius = this.size.minDimension * (0.36f + lr * 0.22f),
+                    color = LudoColors.Gold.copy(alpha = rAlpha),
+                    radius = this.size.minDimension * (0.36f + lr * 0.24f),
                     center = center,
-                    style = Stroke(width = this.size.minDimension * 0.045f * (1f - lr)),
+                    style = Stroke(width = this.size.minDimension * 0.05f * (1f - lr)),
                 )
             }
         }
 
+        // Recessed Metallic Pink-Silver Tray + Glossy 3D Sky-Blue / Active-Color Cube (Reference 2 style!)
         Box(
             Modifier
                 .size(size)
                 .graphicsLayer {
-                    val pressScale = if (isPressed && enabled) 0.92f else 1f
+                    val pressScale = if (isPressed && enabled) 0.91f else 1f
                     val idlePulse = if (enabled) pulseState.value else 1f
                     val s = idlePulse * bounce.value * pressScale
                     scaleX = s
                     scaleY = s
                     rotationZ = rotation.value
                 }
-                .clip(RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .border(
-                    width = if (enabled) 3.5.dp else 2.dp,
-                    color = if (enabled) color else color.copy(alpha = 0.55f),
-                    shape = RoundedCornerShape(18.dp),
+                    width = if (enabled) 3.dp else 2.dp,
+                    color = if (enabled) LudoColors.GoldLight else Color.White.copy(alpha = 0.65f),
+                    shape = RoundedCornerShape(16.dp),
                 )
                 .clickable(
                     interactionSource = interactionSource,
@@ -1079,30 +1168,55 @@ fun Dice(
                     onClick = onClick,
                 )
                 .drawWithCache {
-                    val bodyBrush = Brush.linearGradient(
-                        colors = listOf(Color(0xFFFFFFFF), Color(0xFFF1F5F9), Color(0xFFE2E8F0)),
-                        start = Offset.Zero,
-                        end = Offset(this.size.width, this.size.height),
+                    val trayBrush = Brush.verticalGradient(
+                        colors = listOf(Color(0xFFFCE7F3), Color(0xFFE2E8F0), Color(0xFFCBD5E1)),
                     )
-                    val pad = this.size.width * 0.08f
+                    val cubeBrush = if (enabled) {
+                        Brush.linearGradient(
+                            colors = listOf(Color(0xFF38BDF8), Color(0xFF0284C7), Color(0xFF0369A1)),
+                            start = Offset.Zero,
+                            end = Offset(this.size.width, this.size.height),
+                        )
+                    } else {
+                        Brush.linearGradient(
+                            colors = listOf(Color(0xFFFFFFFF), Color(0xFFF1F5F9), Color(0xFFCBD5E1)),
+                            start = Offset.Zero,
+                            end = Offset(this.size.width, this.size.height),
+                        )
+                    }
+                    val pad = this.size.width * 0.09f
                     val innerTl = Offset(pad, pad)
                     val innerSz = Size(this.size.width - pad * 2, this.size.height - pad * 2)
-                    val innerCorner = CornerRadius(this.size.width * 0.18f)
+                    val innerCorner = CornerRadius(this.size.width * 0.22f)
                     onDrawBehind {
-                        drawRect(brush = bodyBrush)
-                        drawRoundRect(color = Color(0xFFFAFAFA), topLeft = innerTl, size = innerSz, cornerRadius = innerCorner)
+                        drawRect(brush = trayBrush)
+                        // 3D drop shadow inside tray
+                        drawRoundRect(
+                            color = Color.Black.copy(alpha = 0.20f),
+                            topLeft = innerTl + Offset(0f, pad * 0.35f),
+                            size = innerSz,
+                            cornerRadius = innerCorner,
+                        )
+                        drawRoundRect(brush = cubeBrush, topLeft = innerTl, size = innerSz, cornerRadius = innerCorner)
+                        // Glossy top rim on cube
+                        drawRoundRect(
+                            color = Color.White.copy(alpha = 0.35f),
+                            topLeft = innerTl + Offset(pad * 0.3f, pad * 0.2f),
+                            size = Size(innerSz.width - pad * 0.6f, innerSz.height * 0.36f),
+                            cornerRadius = CornerRadius(this.size.width * 0.16f),
+                        )
+
                         val pips = pipLayout[shown] ?: pipLayout[6]!!
-                        val pipColor = when (shown) {
-                            6 -> Color(0xFFD32F2F)
-                            1 -> Color(0xFFE53935)
-                            else -> Color(0xFF1E293B)
+                        val pipColor = when {
+                            enabled -> Color.White
+                            shown == 6 || shown == 1 -> LudoColors.Red
+                            else -> Color(0xFF0F172A)
                         }
-                        val r = if (shown == 1) this.size.width * 0.125f else this.size.width * 0.088f
+                        val r = if (shown == 1) this.size.width * 0.115f else this.size.width * 0.082f
                         for (p in pips) {
                             val c = Offset(p.x * this.size.width, p.y * this.size.height)
-                            drawCircle(Color.Black.copy(alpha = 0.15f), r * 1.08f, c + Offset(0f, r * 0.14f))
+                            drawCircle(Color.Black.copy(alpha = 0.22f), r * 1.08f, c + Offset(0f, r * 0.16f))
                             drawCircle(pipColor, r, c)
-                            drawCircle(Color.White.copy(alpha = 0.35f), r * 0.32f, c - Offset(r * 0.25f, r * 0.25f))
                         }
                     }
                 },

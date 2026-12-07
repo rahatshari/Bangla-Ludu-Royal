@@ -36,6 +36,11 @@ android {
     androidResources {
         generateLocaleConfig = false
     }
+    packaging {
+        resources {
+            excludes += "/META-INF/{AL2.0,LGPL2.1,*.SF,*.DSA,*.RSA,versions/9/OSGI-INF/MANIFEST.MF}"
+        }
+    }
 }
 
 dependencies {
@@ -52,6 +57,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.6")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+    // Peer-reviewed RFC 8236 J-PAKE (Password-Authenticated Key Exchange) eliminating offline PIN attacks
+    implementation("org.bouncycastle:bcprov-jdk18on:1.80")
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     testImplementation("junit:junit:4.13.2")

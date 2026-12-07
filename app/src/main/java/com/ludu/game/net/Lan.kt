@@ -64,28 +64,51 @@ object Lan {
         return "${gw and 0xff}.${gw shr 8 and 0xff}.${gw shr 16 and 0xff}.${gw shr 24 and 0xff}"
     }
 
-    suspend fun connect(host: String, port: Int = PORT): Link = withContext(Dispatchers.IO) {
+    suspend fun connect(
+        host: String,
+        port: Int = PORT,
+        pin: String,
+    ): Link = withContext(Dispatchers.IO) {
         val cleanHost = host.trim()
         require(cleanHost.isNotEmpty() && port in 1..65535) { "Invalid host or port" }
         val socket = Socket()
         try {
             socket.connect(InetSocketAddress(cleanHost, port), CONNECT_TIMEOUT_MS)
             socket.tcpNoDelay = true
+            socket.soTimeout = WifiCrypto.HANDSHAKE_TIMEOUT_MS.toInt()
+            val cipher = WifiHandshake.performClientHandshake(
+                input = socket.getInputStream(),
+                output = socket.getOutputStream(),
+                pin = pin,
+            )
             socket.soTimeout = Link.SOCKET_READ_TIMEOUT_MS
-            Link(socket.getInputStream(), socket.getOutputStream(), socket, "tcp:$cleanHost")
+            Link(
+                input = socket.getInputStream(),
+                output = socket.getOutputStream(),
+                closeable = socket,
+                label = "tcp:$cleanHost",
+                sessionCipher = cipher,
+            )
         } catch (e: Exception) {
             try { socket.close() } catch (_: Exception) {}
             throw e
         }
     }
 
-    class Host(context: Context, playerName: String) : HostTransport {
+    class Host(
+        context: Context,
+        playerName: String,
+        private val roomPin: String,
+    ) : HostTransport {
         private val server = ServerSocket().apply {
             reuseAddress = true
             bind(InetSocketAddress(PORT))
         }
         private val nsd = context.applicationContext.getSystemService(Context.NSD_SERVICE) as? NsdManager
         private var registration: NsdManager.RegistrationListener? = null
+        private val handshakeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val readyLinks = Channel<Link>(capacity = 16)
+        private val pinRateLimiter = PinAttemptRateLimiter()
 
         override val info: String = localAddresses().joinToString(", ").ifEmpty { "?" }
 
@@ -110,19 +133,66 @@ object Lan {
             } catch (e: Exception) {
                 Log.w(TAG, "NSD unavailable", e)
             }
+
+            // Accept raw TCP sockets and complete J-PAKE cryptographic handshakes concurrently so a stalled
+            // or unauthenticated peer cannot block legitimate players from connecting.
+            handshakeScope.launch {
+                try {
+                    while (!server.isClosed) {
+                        val s = try {
+                            server.accept()
+                        } catch (_: Exception) {
+                            break
+                        }
+                        launch {
+                            try {
+                                val peerHost = s.inetAddress?.hostAddress ?: "?"
+                                s.tcpNoDelay = true
+                                s.soTimeout = WifiCrypto.HANDSHAKE_TIMEOUT_MS.toInt()
+                                val cipher = WifiHandshake.performHostHandshake(
+                                    input = s.getInputStream(),
+                                    output = s.getOutputStream(),
+                                    expectedRoomPin = roomPin,
+                                    peerAddress = peerHost,
+                                    rateLimiter = pinRateLimiter,
+                                )
+                                s.soTimeout = Link.SOCKET_READ_TIMEOUT_MS
+                                val link = Link(
+                                    input = s.getInputStream(),
+                                    output = s.getOutputStream(),
+                                    closeable = s,
+                                    label = "tcp:$peerHost",
+                                    sessionCipher = cipher,
+                                )
+                                val sendRes = readyLinks.trySend(link)
+                                if (!sendRes.isSuccess) {
+                                    link.close("accept_queue_closed")
+                                }
+                            } catch (e: Exception) {
+                                // Never log PINs or keys; only log generic failure category
+                                Log.w(TAG, "Rejected unauthenticated LAN connection: ${e.javaClass.simpleName}")
+                                try { s.close() } catch (_: Exception) {}
+                            }
+                        }
+                    }
+                } finally {
+                    readyLinks.close()
+                }
+            }
         }
 
-        override suspend fun accept(): Link = withContext(Dispatchers.IO) {
-            val s = server.accept()
-            s.tcpNoDelay = true
-            s.soTimeout = Link.SOCKET_READ_TIMEOUT_MS
-            Link(s.getInputStream(), s.getOutputStream(), s, "tcp:${s.inetAddress.hostAddress}")
-        }
+        override suspend fun accept(): Link = readyLinks.receive()
 
         override fun close() {
             try { registration?.let { nsd?.unregisterService(it) } } catch (_: Exception) {}
             registration = null
             try { server.close() } catch (_: Exception) {}
+            handshakeScope.cancel()
+            readyLinks.close()
+            while (true) {
+                val pending = readyLinks.tryReceive().getOrNull() ?: break
+                pending.close("host_closed")
+            }
         }
     }
 

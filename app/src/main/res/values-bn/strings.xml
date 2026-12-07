@@ -216,4 +216,47 @@
     <string name="lang_system">ফোনের ডিফল্ট ভাষা</string>
     <string name="auto_move">একটি মাত্র বৈধ চাল থাকলে স্বয়ংক্রিয়ভাবে চালবে</string>
     <string name="back">পেছনে</string>
+
+    <!-- Phase 4: Security, Host Recovery & Data Privacy -->
+    <string name="reject_token_expired">রিকানেকশন সেশনের মেয়াদ শেষ হয়েছে — নতুন খেলায় যুক্ত হন</string>
+    <string name="reject_token_revoked">এই রিকানেকশন টোকেনটি ইতিমধ্যে ব্যবহৃত বা বাতিল হয়েছে</string>
+    <string name="reject_auth_failed">নিরাপদ এনক্রিপ্টেড সংযোগ যাচাই ব্যর্থ হয়েছে — রুম পিন ও অ্যাপ সংস্করণ পরীক্ষা করুন</string>
+    <string name="reject_rate_limited">বারবার ভুল পিন দেওয়া হয়েছে — ১৫ সেকেন্ড অপেক্ষা করে আবার চেষ্টা করুন</string>
+    <string name="host_recovery_title">বিচ্ছিন্ন হোস্ট ম্যাচ পুনরুদ্ধার করুন</string>
+    <string name="host_recovery_desc">ওয়াইফাই রুম (পিন: %1$s) পুনরায় চালু করুন যাতে খেলোয়াড়রা নিজেদের আসনে ফিরতে পারে</string>
+    <string name="host_recovery_btn">পুনরুদ্ধার</string>
+    <string name="host_recovered_status">হোস্ট ম্যাচ পুনরুদ্ধার হয়েছে (পিন: %1$s) — খেলোয়াড়দের রিকানেক্টের অপেক্ষায়</string>
+    <string name="clear_local_data_section">ডেটা ও গোপনীয়তা</string>
+    <string name="clear_local_data_btn">সংরক্ষিত সেশন ও লোকাল ম্যাচ ডেটা মুছুন</string>
+    <string name="clear_local_data_title">লোকাল সেশন ডেটা মুছে ফেলবেন?</string>
+    <string name="clear_local_data_msg">ডিভাইসে সংরক্ষিত লোকাল ম্যাচ, এনক্রিপ্টেড রিকানেকশন টোকেন এবং হোস্ট রিকভারি স্ন্যাপশট স্থায়ীভাবে মুছে যাবে।</string>
+    <string name="clear_local_data_confirm">মুছে ফেলুন</string>
+    <string name="local_data_cleared">সংরক্ষিত সেশন ও লোকাল ম্যাচ ডেটা মুছে ফেলা হয়েছে</string>
+
+    <!-- Phase 2.1: Premium 3D Casual Ludo UI -->
+    <string name="brand_title_top">বাংলা</string>
+    <string name="brand_title_main">লুডু রয়্যাল</string>
+    <string name="mode_card_computer">কম্পিউটারের সাথে খেলুন</string>
+    <string name="mode_card_friends">বন্ধুদের সাথে খেলুন</string>
+    <string name="mode_card_pass_play">পাস অ্যান্ড প্লে</string>
+    <string name="mode_card_team_2v2">টিম লুডু (২ বনাম ২)</string>
+    <string name="mode_card_wifi">ওয়াইফাই / হটস্পট</string>
+    <string name="mode_card_bluetooth">ব্লুটুথ মাল্টিপ্লেয়ার</string>
+    <string name="nav_stats">রেকর্ড</string>
+    <string name="nav_rules">নিয়ম</string>
+    <string name="nav_home">হোম</string>
+    <string name="nav_quick">কুইক লুডু</string>
+    <string name="nav_settings">সেটিংস</string>
+    <string name="pause_menu_title">খেলা বিরতি</string>
+    <string name="pause_resume">খেলা চালিয়ে যান</string>
+    <string name="pause_rules">খেলার নিয়ম দেখুন</string>
+    <string name="pause_quit">ম্যাচ ছেড়ে হোমে ফিরুন</string>
+    <string name="mp_hub_wifi_title">ওয়াইফাই / হটস্পট মাল্টিপ্লেয়ার</string>
+    <string name="mp_hub_bt_title">ব্লুটুথ মাল্টিপ্লেয়ার</string>
+    <string name="mp_hub_friends_title">বন্ধুদের সাথে খেলার মাধ্যম বেছে নিন</string>
+    <string name="mp_create_room">নতুন রুম তৈরি করুন (হোস্ট)</string>
+    <string name="mp_join_room">বন্ধুর রুমে যোগ দিন (জয়েন)</string>
+    <string name="hud_wins_label">জয়</string>
+    <string name="hud_xp_label">এক্সপি</string>
+    <string name="resume_play_btn">চালান</string>
 </resources>

@@ -59,6 +59,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("hapticsEnabled", true)
         set(v) = sp.edit().putBoolean("hapticsEnabled", v).apply()
 
+    /** App language tag; defaults to Bangla ("bn") on fresh install per Phase 2.1 requirement. */
+    var languageTag: String
+        get() = sp.getString("languageTag", "bn") ?: "bn"
+        set(v) = sp.edit().putString("languageTag", v).apply()
+
     var boardSkin: BoardSkin
         get() = sp.getString("boardSkin", null)?.let {
             runCatching { BoardSkin.valueOf(it) }.getOrNull()
@@ -91,6 +96,16 @@ class Prefs(context: Context) {
             if (v == null) sp.edit().remove("savedMatch").apply()
             else sp.edit().putString("savedMatch", json.encodeToString(SavedLocalMatch.serializer(), v)).apply()
         }
+
+    /** Clears saved local match snapshot while keeping user profile & settings intact. */
+    fun clearSavedMatchData() {
+        sp.edit().remove("savedMatch").apply()
+    }
+
+    /** Wipes all stored local preferences, stats, rules, and saved match data on user request. */
+    fun clearAll() {
+        sp.edit().clear().apply()
+    }
 
     companion object {
         val AVATARS = listOf("👑", "🦁", "🐯", "🦅", "⚡", "🔥", "🎯", "🌟", "🎮", "💎", "🚀", "🛡️")

@@ -12,7 +12,7 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.UUID
 
-const val PROTOCOL_VERSION = 4
+const val PROTOCOL_VERSION = 6
 
 object RejectReason {
     const val FULL = "full"
@@ -22,6 +22,10 @@ object RejectReason {
     const val KICKED = "kicked"
     const val RECONNECT_FAILED = "reconnect_failed"
     const val GAME_ENDED = "game_ended"
+    const val TOKEN_EXPIRED = "token_expired"
+    const val TOKEN_REVOKED = "token_revoked"
+    const val AUTH_FAILED = "auth_failed"
+    const val RATE_LIMITED = "rate_limited"
 }
 
 @Serializable
@@ -43,6 +47,8 @@ data class Seat(
 
 /**
  * Messages exchanged between phones. One JSON object per line (max 16 KB).
+ * Over Wi-Fi/Hotspot, every frame after the ECDH+PIN handshake is wrapped inside an
+ * AES-256-GCM authenticated [EncryptedFrame] envelope.
  * The host is authoritative: clients only send requests (hello / roll / move / chat / ping / pong / bye)
  * and the host broadcasts validated state transitions to everybody.
  */
@@ -90,9 +96,11 @@ sealed interface Msg {
         val clientId: String,
         val reconnectToken: String = "",
         val reconnected: Boolean = false,
+        val roomId: String = "",
+        val tokenExpiresAtMs: Long = 0L,
     ) : Msg {
         override fun toString(): String =
-            "Welcome(clientId=$clientId, reconnected=$reconnected, reconnectToken=${if (reconnectToken.isEmpty()) "<empty>" else "****"})"
+            "Welcome(clientId=$clientId, reconnected=$reconnected, roomId=$roomId, tokenExpiresAtMs=$tokenExpiresAtMs, reconnectToken=${if (reconnectToken.isEmpty()) "<empty>" else "****"})"
     }
 
     @Serializable @SerialName("lobby")
@@ -125,7 +133,7 @@ fun Msg.encode(): String = ProtocolJson.encodeToString(Msg.serializer(), this)
 fun decodeMsg(line: String): Msg = ProtocolJson.decodeFromString(Msg.serializer(), line)
 
 /**
- * Cryptographic Room PIN & Reconnect Token utilities (Phase 3 Section 5 & 8).
+ * Cryptographic Room PIN & Reconnect Token utilities (Phase 3 & Phase 4).
  * Never logs PINs or tokens.
  */
 object RoomSecurity {
@@ -137,8 +145,15 @@ object RoomSecurity {
         return code.toString().padStart(4, '0')
     }
 
-    /** Generates a high-entropy random reconnection token for a joined client seat. */
-    fun generateReconnectToken(): String = UUID.randomUUID().toString()
+    /** Generates a 256-bit cryptographically random reconnection token (`SecureRandom`, 32 bytes). */
+    fun generateReconnectToken(): String {
+        val bytes = ByteArray(32)
+        secureRandom.nextBytes(bytes)
+        return Base64Codec.encode(bytes)
+    }
+
+    /** Generates a unique room/session identifier to prevent duplicate restored host sessions. */
+    fun generateRoomId(): String = UUID.randomUUID().toString()
 
     /** Validates that [pin] is exactly 4 ASCII digits. */
     fun isWellFormedPin(pin: String): Boolean =

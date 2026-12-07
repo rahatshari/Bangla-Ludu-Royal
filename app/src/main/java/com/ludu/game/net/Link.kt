@@ -15,6 +15,7 @@ import java.io.Closeable
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.SocketTimeoutException
+import java.security.GeneralSecurityException
 import java.util.concurrent.atomic.AtomicBoolean
 
 sealed interface BoundedLineResult {
@@ -55,8 +56,10 @@ internal fun readBoundedUtf8Line(
  * A bidirectional, bounded line-based message link over any byte stream
  * (TCP socket for WiFi/hotspot, RFCOMM socket for Bluetooth).
  *
- * Enforces a strict 16 KB frame ceiling, tracks last-activity timestamps for keepalive,
- * caps consecutive malformed frames, and never logs raw payload strings (protecting PINs/tokens).
+ * When [sessionCipher] is supplied (all Wi-Fi/Hotspot connections in Phase 4), every outgoing
+ * [Msg] is encrypted and authenticated with AES-256-GCM + monotonic sequence numbers, and any
+ * unencrypted, modified, replayed, or out-of-order incoming frame terminates the connection
+ * immediately with [REASON_SECURITY].
  */
 class Link(
     input: InputStream,
@@ -64,11 +67,14 @@ class Link(
     private val closeable: Closeable,
     val label: String,
     private val clockMs: () -> Long = { System.currentTimeMillis() },
+    private val sessionCipher: AesGcmSessionCipher? = null,
 ) {
     private val bufferedInput = if (input is BufferedInputStream) input else BufferedInputStream(input, 4096)
     private val writer = output.bufferedWriter(Charsets.UTF_8)
     private val writeLock = Mutex()
     private val closed = AtomicBoolean(false)
+
+    val isEncrypted: Boolean get() = sessionCipher != null
 
     /** Id assigned by the host after [Msg.Hello] (host side only). */
     @Volatile
@@ -79,7 +85,7 @@ class Link(
     var lastSeenMs: Long = clockMs()
         private set
 
-    /** Diagnostic reason why the link closed (`""`, `"eof"`, `"oversized"`, `"malformed"`, `"timeout"`, `"io"`). */
+    /** Diagnostic reason why the link closed (`""`, `"eof"`, `"oversized"`, `"malformed"`, `"security"`, `"timeout"`, `"io"`). */
     @Volatile
     var closeReason: String = ""
         private set
@@ -112,13 +118,27 @@ class Link(
                         break
                     }
                     is BoundedLineResult.Ok -> {
-                        val line = res.line
-                        if (line.isBlank()) continue
+                        val rawLine = res.line
+                        if (rawLine.isBlank()) continue
+
+                        val jsonLine = if (sessionCipher != null) {
+                            try {
+                                sessionCipher.decryptFrame(rawLine)
+                            } catch (e: GeneralSecurityException) {
+                                // Never log frame contents, keys, or nonces; terminate immediately on any AEAD/replay failure
+                                safeLogWarn("Encrypted frame authentication/replay failure on $label: ${e.javaClass.simpleName}")
+                                closeReason = REASON_SECURITY
+                                break
+                            }
+                        } else {
+                            rawLine
+                        }
+
                         val msg = try {
-                            decodeMsg(line)
+                            decodeMsg(jsonLine)
                         } catch (e: Exception) {
                             consecutiveMalformed++
-                            // Never log raw `line` so malformed Hello payloads cannot leak PINs to Logcat
+                            // Never log raw `jsonLine` so malformed Hello payloads cannot leak PINs/tokens to Logcat
                             safeLogWarn("Malformed JSON frame ($consecutiveMalformed) on $label: ${e.javaClass.simpleName}")
                             if (consecutiveMalformed >= MAX_CONSECUTIVE_MALFORMED) {
                                 closeReason = REASON_MALFORMED
@@ -152,14 +172,21 @@ class Link(
         if (isClosed) return
         withContext(ioDispatcher) {
             try {
-                val encoded = msg.encode()
-                val byteLen = encoded.toByteArray(Charsets.UTF_8).size
-                if (byteLen > MAX_LINE_BYTES) {
-                    safeLogWarn("Refusing to send oversized frame ($byteLen bytes) on $label")
+                val encodedPlain = msg.encode()
+                val plainLen = encodedPlain.toByteArray(Charsets.UTF_8).size
+                if (plainLen > MAX_LINE_BYTES) {
+                    safeLogWarn("Refusing to send oversized payload ($plainLen bytes) on $label")
                     return@withContext
                 }
                 writeLock.withLock {
-                    writer.write(encoded)
+                    // Encrypt INSIDE writeLock so wire transmission order strictly matches monotonic sequence numbers!
+                    val wireFrame = sessionCipher?.encryptFrame(encodedPlain) ?: encodedPlain
+                    val wireLen = wireFrame.toByteArray(Charsets.UTF_8).size
+                    if (wireLen > MAX_LINE_BYTES) {
+                        safeLogWarn("Refusing to send oversized wire frame ($wireLen bytes) on $label")
+                        return@withLock
+                    }
+                    writer.write(wireFrame)
                     writer.write("\n")
                     writer.flush()
                 }
@@ -196,6 +223,7 @@ class Link(
         const val REASON_EOF = "eof"
         const val REASON_OVERSIZED = "oversized"
         const val REASON_MALFORMED = "malformed"
+        const val REASON_SECURITY = "security"
         const val REASON_TIMEOUT = "timeout"
         const val REASON_IO = "io"
     }
