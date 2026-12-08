@@ -888,6 +888,21 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     val isMyTurn: Boolean get() = game?.let { it.phase != Phase.OVER && canControl(it.current) } ?: false
 
+    /** The primary player's own court colour on this device — always anchored at Bottom-Right (`ডান পাশের নিচে`). */
+    val myPrimaryCourtColor: PlayerColor
+        get() {
+            val profileIdx = MatchStatsCalculator.resolvePrimaryProfileIndex(mode, myClientId, playerName, gameSeats)
+            if (profileIdx != null) {
+                gameSeats.getOrNull(profileIdx)?.color?.let { return it }
+            }
+            return gameSeats.firstOrNull {
+                when (mode) {
+                    Mode.LOCAL, Mode.HOST -> it.type == SeatType.LOCAL
+                    Mode.CLIENT -> it.type == SeatType.REMOTE && it.owner == myClientId
+                }
+            }?.color ?: PlayerColor.YELLOW
+        }
+
     fun onRollClicked() {
         val g = game ?: return
         if (!isMyTurn || g.phase != Phase.ROLL) return

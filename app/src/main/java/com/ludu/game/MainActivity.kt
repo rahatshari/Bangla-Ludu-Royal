@@ -243,6 +243,10 @@ private fun App(vm: GameViewModel) {
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))
     }
 
+    if (vm.apkUpdater.showUpdatePopup && vm.screen != Screen.GAME) {
+        com.ludu.game.ui.AutoUpdate3DDialog(updater = vm.apkUpdater)
+    }
+
     if (showLeave) {
         val titleRes = when {
             vm.screen == Screen.LOBBY && vm.mode == Mode.HOST -> R.string.leave_lobby_host_title

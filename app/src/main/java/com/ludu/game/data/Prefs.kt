@@ -59,6 +59,10 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("hapticsEnabled", true)
         set(v) = sp.edit().putBoolean("hapticsEnabled", v).apply()
 
+    var autoUpdateEnabled: Boolean
+        get() = sp.getBoolean("autoUpdateEnabled", true)
+        set(v) = sp.edit().putBoolean("autoUpdateEnabled", v).apply()
+
     /** App language tag; defaults to Bangla ("bn") on fresh install per Phase 2.1 requirement. */
     var languageTag: String
         get() = sp.getString("languageTag", "bn") ?: "bn"

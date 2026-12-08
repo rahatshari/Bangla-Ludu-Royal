@@ -10,6 +10,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -136,21 +137,21 @@ private data class MoveAnimSpec(
     val victims: List<VictimFlightSpec>,
 )
 
-private fun buildMoveAnimSpec(state: GameState): MoveAnimSpec? {
+private fun buildMoveAnimSpec(state: GameState, quarterTurns: Int): MoveAnimSpec? {
     val ev = state.lastEvent
     val steps = hopStepsFor(ev)
     val ownerState = state.players.getOrNull(ev.movedOwner) ?: return null
     if (steps <= 0) return null
     val ownerColor = ownerState.color
-    val waypoints = buildHopWaypoints(ownerColor, ev)
+    val waypoints = buildHopWaypoints(ownerColor, ev).map { rotateBoardOffset(it, quarterTurns) }
     if (waypoints.size < 2) return null
-    val captureCenter = basePosition(ownerColor, ev.toPos, ev.movedToken)
+    val captureCenter = rotateBoardOffset(basePosition(ownerColor, ev.toPos, ev.movedToken), quarterTurns)
     val victims = ev.capturedTokens.mapNotNull { vc ->
         val vp = state.players.getOrNull(vc.player) ?: return@mapNotNull null
         VictimFlightSpec(
             key = TokenKey(vc.player, vc.token),
             color = vp.color,
-            yardPad = basePosition(vp.color, Board.YARD, vc.token),
+            yardPad = rotateBoardOffset(basePosition(vp.color, Board.YARD, vc.token), quarterTurns),
         )
     }
     return MoveAnimSpec(
@@ -223,21 +224,75 @@ private class CachedBoardGeometry(
     val centerStarPath: Path,
 )
 
+internal enum class ScreenCorner { TOP_LEFT, TOP_RIGHT, BOTTOM_RIGHT, BOTTOM_LEFT }
+
+/**
+ * Returns the number of 90° clockwise quarter-turns (`0..3`) needed so [myColor]'s 6x6 court
+ * always appears at [ScreenCorner.BOTTOM_RIGHT] (`ডান পাশের নিচে`).
+ */
+internal fun quarterTurnsToBottomRight(myColor: PlayerColor): Int = when (myColor) {
+    PlayerColor.YELLOW -> 0
+    PlayerColor.GREEN -> 1
+    PlayerColor.RED -> 2
+    PlayerColor.BLUE -> 3
+}
+
+/** Returns which [PlayerColor] occupies [corner] on screen after [quarterTurns] clockwise 90° turns. */
+internal fun courtColorAtCorner(corner: ScreenCorner, quarterTurns: Int): PlayerColor {
+    val baseRing = listOf(PlayerColor.RED, PlayerColor.GREEN, PlayerColor.YELLOW, PlayerColor.BLUE)
+    val cornerIdx = when (corner) {
+        ScreenCorner.TOP_LEFT -> 0
+        ScreenCorner.TOP_RIGHT -> 1
+        ScreenCorner.BOTTOM_RIGHT -> 2
+        ScreenCorner.BOTTOM_LEFT -> 3
+    }
+    val q = ((quarterTurns % 4) + 4) % 4
+    return baseRing[(cornerIdx - q + 4) % 4]
+}
+
+/** Rotates a continuous board coordinate `(0f..15f, 0f..15f)` around `(7.5f, 7.5f)` by [quarterTurns] CW. */
+internal fun rotateBoardOffset(p: Offset, quarterTurns: Int): Offset = when (((quarterTurns % 4) + 4) % 4) {
+    1 -> Offset(15f - p.y, p.x)
+    2 -> Offset(15f - p.x, 15f - p.y)
+    3 -> Offset(p.y, 15f - p.x)
+    else -> p
+}
+
+/** Top-left board coordinate of a `sizeCells x sizeCells` square starting at `(col, row)` after [quarterTurns] CW. */
+private fun rotateSquareTopLeft(col: Float, row: Float, sizeCells: Float, quarterTurns: Int): Offset =
+    when (((quarterTurns % 4) + 4) % 4) {
+        1 -> Offset(15f - (row + sizeCells), col)
+        2 -> Offset(15f - (col + sizeCells), 15f - (row + sizeCells))
+        3 -> Offset(row, 15f - (col + sizeCells))
+        else -> Offset(col, row)
+    }
+
+/** Rotates a 2D unit direction vector by [quarterTurns] clockwise 90° turns. */
+private fun rotateDirection(dir: Offset, quarterTurns: Int): Offset = when (((quarterTurns % 4) + 4) % 4) {
+    1 -> Offset(-dir.y, dir.x)
+    2 -> Offset(-dir.x, -dir.y)
+    3 -> Offset(dir.y, -dir.x)
+    else -> dir
+}
+
 private class BoardCacheHolder {
     private var widthPx: Float = -1f
     private var activeColors: Set<PlayerColor> = emptySet()
     private var palette: BoardPalette? = null
+    private var quarterTurns: Int = -1
     private var cached: CachedBoardGeometry? = null
 
-    fun getOrBuild(w: Float, colors: Set<PlayerColor>, pal: BoardPalette): CachedBoardGeometry {
+    fun getOrBuild(w: Float, colors: Set<PlayerColor>, pal: BoardPalette, qTurns: Int): CachedBoardGeometry {
+        val normQ = ((qTurns % 4) + 4) % 4
         val existing = cached
-        if (existing != null && widthPx == w && activeColors == colors && palette == pal) {
+        if (existing != null && widthPx == w && activeColors == colors && palette == pal && quarterTurns == normQ) {
             return existing
         }
-        return createCachedBoardGeometry(w, colors, pal).also {
+        return createCachedBoardGeometry(w, colors, pal, normQ).also {
             widthPx = w
             activeColors = colors
             palette = pal
+            quarterTurns = normQ
             cached = it
         }
     }
@@ -258,6 +313,7 @@ private fun createCachedBoardGeometry(
     boardWidthPx: Float,
     activeColors: Set<PlayerColor>,
     palette: BoardPalette,
+    quarterTurns: Int = 0,
 ): CachedBoardGeometry {
     val cell = boardWidthPx / 15f
     val cellSize = Size(cell, cell)
@@ -265,16 +321,18 @@ private fun createCachedBoardGeometry(
     val yards = PlayerColor.entries.map { c ->
         val o = Board.yardOrigin(c)
         val alpha = if (c in activeColors) 1f else 0.38f
-        val topLeft = Offset(o.col * cell, o.row * cell)
+        val rotYardTl = rotateSquareTopLeft(o.col.toFloat(), o.row.toFloat(), 6f, quarterTurns)
+        val topLeft = Offset(rotYardTl.x * cell, rotYardTl.y * cell)
         val yardSize = Size(6 * cell, 6 * cell)
-        val innerTopLeft = Offset((o.col + 0.82f) * cell, (o.row + 0.82f) * cell)
+        val innerTopLeft = Offset((rotYardTl.x + 0.82f) * cell, (rotYardTl.y + 0.82f) * cell)
         val innerSize = Size(4.36f * cell, 4.36f * cell)
-        val anchor = when (c) {
-            PlayerColor.RED -> Offset(5.65f * cell, 5.65f * cell)
-            PlayerColor.GREEN -> Offset(9.35f * cell, 5.65f * cell)
-            PlayerColor.YELLOW -> Offset(9.35f * cell, 9.35f * cell)
-            PlayerColor.BLUE -> Offset(5.65f * cell, 9.35f * cell)
+        val rawAnchor = when (c) {
+            PlayerColor.RED -> Offset(5.65f, 5.65f)
+            PlayerColor.GREEN -> Offset(9.35f, 5.65f)
+            PlayerColor.YELLOW -> Offset(9.35f, 9.35f)
+            PlayerColor.BLUE -> Offset(5.65f, 9.35f)
         }
+        val anchor = rotateBoardOffset(rawAnchor, quarterTurns) * cell
         YardStaticCache(
             color = c,
             alpha = alpha,
@@ -291,7 +349,7 @@ private fun createCachedBoardGeometry(
             innerTopLeft = innerTopLeft,
             innerSize = innerSize,
             innerCornerRadius = CornerRadius(cell * 0.72f),
-            padCenters = yardSpots.map { s -> Offset((o.col + s.x) * cell, (o.row + s.y) * cell) },
+            padCenters = yardSpots.map { s -> rotateBoardOffset(Offset(o.col + s.x, o.row + s.y), quarterTurns) * cell },
             teamAnchor = anchor,
         )
     }
@@ -304,7 +362,8 @@ private fun createCachedBoardGeometry(
     )
 
     val trackCells = Board.track.mapIndexed { i, sq ->
-        val tl = Offset(sq.col * cell, sq.row * cell)
+        val rotCell = rotateSquareTopLeft(sq.col.toFloat(), sq.row.toFloat(), 1f, quarterTurns)
+        val tl = Offset(rotCell.x * cell, rotCell.y * cell)
         val startOf = PlayerColor.entries.firstOrNull { it.startIndex == i }
         val bg = when {
             startOf != null -> startOf.ui
@@ -325,7 +384,8 @@ private fun createCachedBoardGeometry(
         var arrowTip = Offset.Zero
         var arrowHead: Path? = null
         if (arrowInfo != null) {
-            val (ac, dir) = arrowInfo
+            val (ac, rawDir) = arrowInfo
+            val dir = rotateDirection(rawDir, quarterTurns)
             val r = cell * 0.28f
             val perp = Offset(-dir.y, dir.x)
             arrowColor = ac.ui
@@ -354,7 +414,8 @@ private fun createCachedBoardGeometry(
 
     val homeCells = PlayerColor.entries.flatMap { c ->
         Board.homeColumn(c).map { sq ->
-            val tl = Offset(sq.col * cell, sq.row * cell)
+            val rotCell = rotateSquareTopLeft(sq.col.toFloat(), sq.row.toFloat(), 1f, quarterTurns)
+            val tl = Offset(rotCell.x * cell, rotCell.y * cell)
             HomeCellStaticCache(
                 topLeft = tl,
                 outerColor = c.ui.copy(alpha = 0.88f),
@@ -365,10 +426,10 @@ private fun createCachedBoardGeometry(
     }
 
     val center = Offset(7.5f * cell, 7.5f * cell)
-    val p66 = Offset(6 * cell, 6 * cell)
-    val p96 = Offset(9 * cell, 6 * cell)
-    val p69 = Offset(6 * cell, 9 * cell)
-    val p99 = Offset(9 * cell, 9 * cell)
+    val p66 = rotateBoardOffset(Offset(6f, 6f), quarterTurns) * cell
+    val p96 = rotateBoardOffset(Offset(9f, 6f), quarterTurns) * cell
+    val p69 = rotateBoardOffset(Offset(6f, 9f), quarterTurns) * cell
+    val p99 = rotateBoardOffset(Offset(9f, 9f), quarterTurns) * cell
     fun makeTri(a: Offset, b: Offset, c: PlayerColor): CenterTriangleStaticCache {
         val path = Path().apply {
             moveTo(a.x, a.y)
@@ -408,10 +469,11 @@ private fun createCachedBoardGeometry(
     )
 }
 
-/** Computes where every token is drawn, spreading out tokens that share a square. */
+/** Computes where every token is drawn in rotated screen-board coordinates, spreading out shared-square tokens horizontally. */
 private fun layoutTokens(
     state: GameState,
     rules: RuleSet,
+    quarterTurns: Int = 0,
     overrides: Map<TokenKey, TokenOverride> = emptyMap(),
 ): List<TokenDraw> {
     val raw = ArrayList<Triple<TokenKey, PlayerColor, Offset>>(state.players.size * 4)
@@ -420,7 +482,7 @@ private fun layoutTokens(
         for (t in pl.tokens.indices) {
             val key = TokenKey(p, t)
             val ov = overrides[key]
-            val pos = ov?.pos ?: basePosition(pl.color, pl.tokens[t], t)
+            val pos = ov?.pos ?: rotateBoardOffset(basePosition(pl.color, pl.tokens[t], t), quarterTurns)
             raw += Triple(key, pl.color, pos)
         }
     }
@@ -512,10 +574,12 @@ fun LudoBoard(
     rules: RuleSet = RuleSet(),
     interactive: Boolean,
     onToken: (MoveChoice) -> Unit,
+    viewQuarterTurns: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalBoardPalette.current
     val scope = rememberCoroutineScope()
+    val normQ = ((viewQuarterTurns % 4) + 4) % 4
 
     // Tracks which state.version has completed all move/capture animations (prevents 1-frame flash on state mutation!)
     var settledVersion by remember { mutableIntStateOf(state.version) }
@@ -533,9 +597,9 @@ fun LudoBoard(
     var selectionColor by remember { mutableStateOf(LudoColors.Gold) }
 
     // Move spec computed ONCE per state.version in Composition Phase (not per frame!)
-    val moveSpec = remember(state.version) { buildMoveAnimSpec(state) }
+    val moveSpec = remember(state.version, normQ) { buildMoveAnimSpec(state, normQ) }
 
-    LaunchedEffect(state.version) {
+    LaunchedEffect(state.version, normQ) {
         if (state.version == settledVersion) return@LaunchedEffect
         val targetVer = state.version
         val ev = state.lastEvent
@@ -561,7 +625,7 @@ fun LudoBoard(
             )
 
             // Stage 2: Impact at destination square -> trigger shockwave burst AND return captured victims to Yard!
-            val destPos = basePosition(ownerColor, ev.toPos, ev.movedToken)
+            val destPos = rotateBoardOffset(basePosition(ownerColor, ev.toPos, ev.movedToken), normQ)
             val hasCaptures = ev.capturedTokens.isNotEmpty()
             val reachedFinish = ev.toPos == Board.FINISH
 
@@ -592,8 +656,8 @@ fun LudoBoard(
     val boardCacheHolder = remember { BoardCacheHolder() }
     val reusablePinPath = remember { Path() }
 
-    // Stationary layout computed ONLY when state or rules change (0 recompositions during hop/capture frames!)
-    val stationaryLayout = remember(state, rules) { layoutTokens(state, rules, emptyMap()) }
+    // Stationary layout computed ONLY when state, rules, or perspective rotation change
+    val stationaryLayout = remember(state, rules, normQ) { layoutTokens(state, rules, normQ, emptyMap()) }
     val settledOffsets = stationaryLayout.map { td ->
         key(td.key) {
             val p by animateOffsetAsState(
@@ -623,11 +687,15 @@ fun LudoBoard(
     val currentMovable by rememberUpdatedState(movable)
     val currentOnToken by rememberUpdatedState(onToken)
 
+    // Outer frame intentionally does NOT clip children (`clip = false`) so tall 3D pawns on row 0 never get cut off!
     Box(
         modifier
             .aspectRatio(1f)
-            .shadow(14.dp, RoundedCornerShape(14.dp))
-            .clip(RoundedCornerShape(14.dp))
+            .shadow(14.dp, RoundedCornerShape(14.dp), clip = false)
+            .background(
+                brush = Brush.verticalGradient(listOf(LudoColors.GoldLight, palette.boardFrame, Color(0xFF92400E))),
+                shape = RoundedCornerShape(14.dp),
+            )
             .border(
                 width = 4.5.dp,
                 brush = Brush.verticalGradient(listOf(LudoColors.GoldLight, palette.boardFrame, Color(0xFF92400E))),
@@ -635,10 +703,28 @@ fun LudoBoard(
             )
             .padding(3.dp),
     ) {
+        // Layer 1 (Clipped to inner rounded corners): Static 15x15 Ludo board grid, yards, stars, arrows & center medallion
         Box(
             Modifier
                 .fillMaxSize()
                 .clip(RoundedCornerShape(10.dp))
+                .drawWithCache {
+                    val cached = boardCacheHolder.getOrBuild(size.width, activeColors, palette, normQ)
+                    onDrawBehind {
+                        drawCachedBoard(
+                            cached = cached,
+                            palette = palette,
+                            activeTurnColor = state.currentPlayer.color,
+                            teamPlay = rules.teamPlay,
+                        )
+                    }
+                },
+        )
+
+        // Layer 2 (Unclipped 3D Pawn Foreground): Pawns, trails, selection ripples, capture bursts & touch input
+        Box(
+            Modifier
+                .fillMaxSize()
                 .pointerInput(Unit) {
                     detectTapGestures { tap ->
                         val cell = size.width / 15f
@@ -657,21 +743,11 @@ fun LudoBoard(
                     }
                 }
                 .drawWithCache {
-                    // Static board geometry (Paths, Brushes, Offsets, Strokes) cached across turns in O(1)!
-                    val cached = boardCacheHolder.getOrBuild(size.width, activeColors, palette)
+                    val cell = size.width / 15f
                     onDrawBehind {
-                        val cell = cached.cell
                         val activeTurnColor = state.currentPlayer.color
 
-                        // 1. Draw cached static board + subtle 2v2 team corner link badge
-                        drawCachedBoard(
-                            cached = cached,
-                            palette = palette,
-                            activeTurnColor = activeTurnColor,
-                            teamPlay = rules.teamPlay,
-                        )
-
-                        // 2. Read Animatable states strictly inside Draw Phase (0 Composition/Layout invalidations!)
+                        // 1. Read Animatable states strictly inside Draw Phase (0 Composition/Layout invalidations!)
                         val pulse = pulseState.value
                         val drawTokens: List<TokenDraw>
                         var trailSpec: Pair<MoveAnimSpec, Float>? = null
@@ -707,14 +783,14 @@ fun LudoBoard(
                                     }
                                 }
                             }
-                            drawTokens = layoutTokens(state, rules, overrides)
+                            drawTokens = layoutTokens(state, rules, normQ, overrides)
                         } else {
                             drawTokens = stationaryLayout.map { td ->
                                 td.copy(pos = settledOffsets[td.key] ?: td.pos)
                             }
                         }
 
-                        // 3. Subtle Trail Glow behind moving pawn (Pillar 4 micro-interaction)
+                        // 2. Subtle Trail Glow behind moving pawn (Pillar 4 micro-interaction)
                         if (trailSpec != null) {
                             val (spec, effHop) = trailSpec
                             val trailSteps = floatArrayOf(0.12f, 0.08f, 0.04f)
@@ -742,7 +818,7 @@ fun LudoBoard(
                             }
                         }
 
-                        // 4. Selection Tap Feedback Ripple
+                        // 3. Selection Tap Feedback Ripple
                         val selCenter = selectionCenter
                         val selProg = selectionRipple.value
                         if (selCenter != null && selProg < 1f) {
@@ -761,7 +837,7 @@ fun LudoBoard(
                             )
                         }
 
-                        // 5. Draw 3D Pawns sorted by Z-priority
+                        // 4. Draw 3D Pawns sorted by Z-priority
                         val ordered = drawTokens.sortedBy {
                             when {
                                 it.zPriority > 0 -> 10 + it.zPriority
@@ -783,7 +859,7 @@ fun LudoBoard(
                             )
                         }
 
-                        // 6. Capture / Home burst particle ring (fires strictly upon landing!)
+                        // 5. Capture / Home burst particle ring (fires strictly upon landing!)
                         val bc = burstCenter
                         val bp = burstProgress.value
                         if (bc != null && bp < 1f) {
@@ -937,12 +1013,12 @@ private fun DrawScope.drawModernPawn(
     partnerLinkAccent: PlayerColor? = null,
     extraScale: Float = 1f,
 ) {
-    val hoverLift = if (highlight != null) -cell * 0.065f * highlight else 0f
-    val basePos = Offset(td.pos.x * cell, td.pos.y * cell + cell * 0.13f)
-    val tipPos = Offset(td.pos.x * cell, td.pos.y * cell + cell * 0.13f + hoverLift)
+    val hoverLift = if (highlight != null) -cell * 0.055f * highlight else 0f
+    val basePos = Offset(td.pos.x * cell, td.pos.y * cell + cell * 0.18f)
+    val tipPos = Offset(td.pos.x * cell, td.pos.y * cell + cell * 0.18f + hoverLift)
     val r = td.radius * cell * extraScale
-    val headCenter = Offset(tipPos.x, tipPos.y - r * 1.12f)
-    val headR = r * 0.88f
+    val headCenter = Offset(tipPos.x, tipPos.y - r * 1.05f)
+    val headR = r * 0.85f
 
     // 1. Safe-pair / blockade golden aura on base
     if (td.shielded) {

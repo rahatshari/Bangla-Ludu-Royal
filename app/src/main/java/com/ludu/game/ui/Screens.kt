@@ -350,7 +350,7 @@ fun HomeScreen(
                 mainLogoText = stringResource(R.string.brand_title_main),
             )
 
-            if (vm.apkUpdater.stage == ApkDownloadStage.READY_TO_INSTALL) {
+            if (vm.apkUpdater.stage == ApkDownloadStage.READY_TO_INSTALL && !vm.apkUpdater.showUpdatePopup) {
                 Royal3DPanel(
                     modifier = Modifier.fillMaxWidth(),
                     topColor = Color(0xFF065F46),
@@ -1768,6 +1768,12 @@ fun GameScreen(vm: GameViewModel, onLeaveRequest: () -> Unit) {
                     onOpenHostPlayers = { showHostPlayersDialog = true },
                 )
 
+                val viewQuarterTurns = quarterTurnsToBottomRight(vm.myPrimaryCourtColor)
+                val topLeftColor = courtColorAtCorner(ScreenCorner.TOP_LEFT, viewQuarterTurns)
+                val topRightColor = courtColorAtCorner(ScreenCorner.TOP_RIGHT, viewQuarterTurns)
+                val bottomLeftColor = courtColorAtCorner(ScreenCorner.BOTTOM_LEFT, viewQuarterTurns)
+                val bottomRightColor = courtColorAtCorner(ScreenCorner.BOTTOM_RIGHT, viewQuarterTurns)
+
                 Column(
                     Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -1775,20 +1781,20 @@ fun GameScreen(vm: GameViewModel, onLeaveRequest: () -> Unit) {
                 ) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CourtDicePod3D(
-                            courtColor = PlayerColor.RED,
+                            courtColor = topLeftColor,
                             isRightSide = false,
-                            diceVal = courtDiceValue(PlayerColor.RED),
-                            courtRollId = courtRollId(PlayerColor.RED),
+                            diceVal = courtDiceValue(topLeftColor),
+                            courtRollId = courtRollId(topLeftColor),
                             state = state,
                             vm = vm,
                             compact = isCompact,
                             modifier = Modifier.weight(1f),
                         )
                         CourtDicePod3D(
-                            courtColor = PlayerColor.GREEN,
+                            courtColor = topRightColor,
                             isRightSide = true,
-                            diceVal = courtDiceValue(PlayerColor.GREEN),
-                            courtRollId = courtRollId(PlayerColor.GREEN),
+                            diceVal = courtDiceValue(topRightColor),
+                            courtRollId = courtRollId(topRightColor),
                             state = state,
                             vm = vm,
                             compact = isCompact,
@@ -1801,25 +1807,26 @@ fun GameScreen(vm: GameViewModel, onLeaveRequest: () -> Unit) {
                         rules = vm.rules,
                         interactive = vm.isMyTurn,
                         onToken = vm::onTokenClicked,
+                        viewQuarterTurns = viewQuarterTurns,
                         modifier = Modifier.size(boardSide),
                     )
 
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CourtDicePod3D(
-                            courtColor = PlayerColor.BLUE,
+                            courtColor = bottomLeftColor,
                             isRightSide = false,
-                            diceVal = courtDiceValue(PlayerColor.BLUE),
-                            courtRollId = courtRollId(PlayerColor.BLUE),
+                            diceVal = courtDiceValue(bottomLeftColor),
+                            courtRollId = courtRollId(bottomLeftColor),
                             state = state,
                             vm = vm,
                             compact = isCompact,
                             modifier = Modifier.weight(1f),
                         )
                         CourtDicePod3D(
-                            courtColor = PlayerColor.YELLOW,
+                            courtColor = bottomRightColor,
                             isRightSide = true,
-                            diceVal = courtDiceValue(PlayerColor.YELLOW),
-                            courtRollId = courtRollId(PlayerColor.YELLOW),
+                            diceVal = courtDiceValue(bottomRightColor),
+                            courtRollId = courtRollId(bottomRightColor),
                             state = state,
                             vm = vm,
                             compact = isCompact,
@@ -2995,7 +3002,7 @@ fun SettingsScreen(vm: GameViewModel, currentLanguage: String, onLanguage: (Stri
     }
 }
 
-// =================================================================== Built-In 3D In-App APK Download & Install Manager
+// =================================================================== Built-In 3D Auto-Update Settings & In-App Update Popup
 
 @Composable
 private fun ApkDownloadManager3DPanel(
@@ -3022,40 +3029,43 @@ private fun ApkDownloadManager3DPanel(
             )
         }
 
+        Spacer(Modifier.height(4.dp))
+        RuleSwitch3D(
+            title = stringResource(R.string.apk_auto_update_switch),
+            checked = updater.autoUpdateEnabled,
+            enabled = true,
+            onChange = updater::setAutoUpdate,
+        )
+
+        HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
         Spacer(Modifier.height(6.dp))
+
         Text(
             stringResource(
                 R.string.apk_installed_ver,
                 updater.installedVersionName.toLocalizedDigits(bengaliDigits),
-                updater.installedVersionCode,
-            ).toLocalizedDigits(bengaliDigits),
+            ),
             color = Color(0xFFBAE6FD),
             fontSize = 12.5.sp,
             fontWeight = FontWeight.Bold,
         )
 
         val remote = updater.remoteManifest
-        if (remote != null) {
+        if (remote != null && updater.isUpdateAvailable) {
             Text(
                 stringResource(R.string.apk_remote_ver, remote.versionName.toLocalizedDigits(bengaliDigits)),
-                color = if (updater.isUpdateAvailable) Color(0xFF86EFAC) else Color(0xFFE0F2FE),
+                color = Color(0xFF86EFAC),
                 fontSize = 12.5.sp,
                 fontWeight = FontWeight.ExtraBold,
             )
+        } else if (updater.checkedUpToDateNotice) {
+            Text(
+                stringResource(R.string.apk_up_to_date),
+                color = Color(0xFF86EFAC),
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Bold,
+            )
         }
-
-        Spacer(Modifier.height(10.dp))
-        OutlinedTextField(
-            value = updater.apkUrlInput,
-            onValueChange = updater::updateApkUrl,
-            label = { Text(stringResource(R.string.apk_url_label)) },
-            enabled = updater.stage != ApkDownloadStage.DOWNLOADING,
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-            colors = royalTextFieldColors(),
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.fillMaxWidth(),
-        )
 
         Spacer(Modifier.height(10.dp))
 
@@ -3182,28 +3192,43 @@ private fun ApkDownloadManager3DPanel(
                     )
                     Spacer(Modifier.height(8.dp))
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (updater.isUpdateAvailable) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Glossy3DButton(
+                            text = stringResource(R.string.apk_check_btn),
+                            onClick = { updater.checkLatestVersion(silent = false) },
+                            modifier = Modifier.weight(0.95f),
+                            topColor = Color(0xFF38BDF8),
+                            bottomColor = Color(0xFF0284C7),
+                            lipColor = Color(0xFF075985),
+                            borderColor = Color(0xFFBAE6FD),
+                            textOutlineColor = Color(0xFF082F49),
+                            height = 46.dp,
+                            fontSize = 13.sp,
+                        )
+                        Glossy3DButton(
+                            text = stringResource(R.string.apk_download_btn),
+                            onClick = updater::startUpdateAndInstall,
+                            modifier = Modifier.weight(1.25f),
+                            topColor = Color(0xFF4ADE80),
+                            bottomColor = Color(0xFF16A34A),
+                            lipColor = Color(0xFF14532D),
+                            borderColor = Color(0xFFBBF7D0),
+                            textOutlineColor = Color(0xFF052E16),
+                            height = 46.dp,
+                            fontSize = 13.5.sp,
+                        )
+                    }
+                } else {
                     Glossy3DButton(
                         text = stringResource(R.string.apk_check_btn),
-                        onClick = updater::checkLatestVersion,
-                        modifier = Modifier.weight(0.95f),
+                        onClick = { updater.checkLatestVersion(silent = false) },
+                        modifier = Modifier.fillMaxWidth(),
                         topColor = Color(0xFF38BDF8),
                         bottomColor = Color(0xFF0284C7),
                         lipColor = Color(0xFF075985),
                         borderColor = Color(0xFFBAE6FD),
                         textOutlineColor = Color(0xFF082F49),
-                        height = 46.dp,
-                        fontSize = 13.5.sp,
-                    )
-                    Glossy3DButton(
-                        text = stringResource(R.string.apk_download_btn),
-                        onClick = { updater.startApkDownload() },
-                        modifier = Modifier.weight(1.25f),
-                        topColor = Color(0xFF4ADE80),
-                        bottomColor = Color(0xFF16A34A),
-                        lipColor = Color(0xFF14532D),
-                        borderColor = Color(0xFFBBF7D0),
-                        textOutlineColor = Color(0xFF052E16),
                         height = 46.dp,
                         fontSize = 13.5.sp,
                     )
@@ -3213,3 +3238,208 @@ private fun ApkDownloadManager3DPanel(
     }
 }
 
+/**
+ * Automatic 3D In-App Update Popup shown whenever [ApkDownloadManager.showUpdatePopup] is active.
+ */
+@Composable
+fun AutoUpdate3DDialog(updater: ApkDownloadManager) {
+    val bengali = isBanglaLocale()
+    val manifest = updater.remoteManifest
+    val newVer = (manifest?.versionName?.takeIf { it.isNotBlank() } ?: updater.installedVersionName)
+        .toLocalizedDigits(bengali)
+    val notes = if (bengali) {
+        manifest?.notesBn?.ifBlank { manifest.notesEn }.orEmpty()
+    } else {
+        manifest?.notesEn?.ifBlank { manifest.notesBn }.orEmpty()
+    }
+
+    fun formatMb(bytes: Long): String {
+        val mb = bytes.toDouble() / (1024.0 * 1024.0)
+        return String.format(java.util.Locale.US, "%.1f MB", mb).toLocalizedDigits(bengali)
+    }
+
+    Dialog(
+        onDismissRequest = {
+            if (updater.stage != ApkDownloadStage.DOWNLOADING) {
+                updater.dismissUpdatePopup()
+            }
+        },
+    ) {
+        Royal3DPanel(
+            modifier = Modifier.fillMaxWidth(),
+            cornerRadius = 26.dp,
+            borderColor = LudoColors.GoldLight,
+            contentPadding = PaddingValues(20.dp),
+        ) {
+            Column(
+                Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    Modifier
+                        .size(62.dp)
+                        .shadow(8.dp, CircleShape)
+                        .clip(CircleShape)
+                        .background(Brush.radialGradient(listOf(Color(0xFF86EFAC), Color(0xFF16A34A), Color(0xFF14532D))))
+                        .border(2.2.dp, LudoColors.GoldLight, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Filled.SystemUpdate,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(34.dp),
+                    )
+                }
+
+                OutlinedGameText(
+                    text = stringResource(R.string.update_popup_title),
+                    fontSize = 21.sp,
+                    fillColor = Color(0xFFFFF59D),
+                )
+
+                Text(
+                    stringResource(R.string.update_popup_subtitle, newVer),
+                    color = Color(0xFF86EFAC),
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    textAlign = TextAlign.Center,
+                )
+
+                if (notes.isNotBlank()) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFF061336).copy(alpha = 0.8f))
+                            .border(1.dp, Color(0xFF38BDF8).copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                            .padding(12.dp),
+                    ) {
+                        Text(
+                            notes,
+                            color = Color(0xFFE0F2FE),
+                            fontSize = 12.5.sp,
+                            lineHeight = 17.sp,
+                            maxLines = 6,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                when (updater.stage) {
+                    ApkDownloadStage.DOWNLOADING -> {
+                        val pct = (updater.progressFraction * 100f).toInt().coerceIn(0, 100)
+                        val sizeInfo = if (updater.totalBytes > 0L) {
+                            "${formatMb(updater.downloadedBytes)} / ${formatMb(updater.totalBytes)}"
+                        } else {
+                            formatMb(updater.downloadedBytes)
+                        }
+                        Text(
+                            stringResource(R.string.apk_downloading_status, pct, sizeInfo).toLocalizedDigits(bengali),
+                            color = Color(0xFFFFF59D),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                        )
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(14.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(Color(0xFF040D26))
+                                .border(1.2.dp, Color(0xFF38BDF8), RoundedCornerShape(50))
+                                .padding(2.dp),
+                        ) {
+                            val fillFrac = if (updater.totalBytes > 0L) updater.progressFraction.coerceIn(0.04f, 1f) else 0.35f
+                            Box(
+                                Modifier
+                                    .fillMaxWidth(fillFrac)
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(50))
+                                    .background(Brush.horizontalGradient(listOf(Color(0xFF4ADE80), Color(0xFF16A34A)))),
+                            )
+                        }
+                        Glossy3DButton(
+                            text = stringResource(R.string.apk_cancel_btn),
+                            onClick = updater::cancelDownload,
+                            modifier = Modifier.fillMaxWidth(),
+                            topColor = Color(0xFFFB7185),
+                            bottomColor = Color(0xFFE11D48),
+                            lipColor = Color(0xFF881337),
+                            borderColor = Color(0xFFFECDD3),
+                            textOutlineColor = Color(0xFF4C0519),
+                            height = 44.dp,
+                            fontSize = 13.5.sp,
+                        )
+                    }
+
+                    ApkDownloadStage.NEEDS_INSTALL_PERMISSION -> {
+                        Text(
+                            stringResource(R.string.apk_perm_needed),
+                            color = Color(0xFFFDE047),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
+                        )
+                        Glossy3DButton(
+                            text = stringResource(R.string.apk_grant_perm_btn),
+                            onClick = updater::openUnknownSourcesSettings,
+                            modifier = Modifier.fillMaxWidth(),
+                            topColor = Color(0xFFFDE047),
+                            bottomColor = Color(0xFFEAB308),
+                            lipColor = Color(0xFFA16207),
+                            borderColor = Color(0xFFFEF9C3),
+                            textOutlineColor = Color(0xFF422006),
+                            height = 46.dp,
+                            fontSize = 14.sp,
+                        )
+                    }
+
+                    else -> {
+                        if (updater.stage == ApkDownloadStage.ERROR && updater.errorMessage.isNotEmpty()) {
+                            Text(
+                                stringResource(R.string.apk_error_status, updater.errorMessage),
+                                color = Color(0xFFFCA5A5),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Glossy3DButton(
+                                text = stringResource(R.string.update_popup_later_btn),
+                                onClick = updater::dismissUpdatePopup,
+                                modifier = Modifier.weight(0.9f),
+                                topColor = Color(0xFF38BDF8),
+                                bottomColor = Color(0xFF0284C7),
+                                lipColor = Color(0xFF075985),
+                                borderColor = Color(0xFFBAE6FD),
+                                textOutlineColor = Color(0xFF082F49),
+                                height = 46.dp,
+                                fontSize = 13.5.sp,
+                            )
+                            Glossy3DButton(
+                                text = stringResource(
+                                    if (updater.stage == ApkDownloadStage.READY_TO_INSTALL) {
+                                        R.string.apk_install_btn
+                                    } else {
+                                        R.string.update_popup_now_btn
+                                    },
+                                ),
+                                onClick = updater::startUpdateAndInstall,
+                                modifier = Modifier.weight(1.25f),
+                                topColor = Color(0xFF4ADE80),
+                                bottomColor = Color(0xFF16A34A),
+                                lipColor = Color(0xFF14532D),
+                                borderColor = Color(0xFFBBF7D0),
+                                textOutlineColor = Color(0xFF052E16),
+                                height = 46.dp,
+                                fontSize = 13.5.sp,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
