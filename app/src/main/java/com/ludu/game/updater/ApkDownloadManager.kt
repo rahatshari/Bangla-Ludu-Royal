@@ -59,7 +59,7 @@ class ApkDownloadManager(
 ) {
     companion object {
         const val DEFAULT_APK_URL =
-            "https://github.com/rahatshari/Bangla-Ludu-Royal/raw/main/dist/ludu-royal-debug.apk"
+            "https://github.com/rahatshari/Bangla-Ludu-Royal/releases/latest/download/Bangla-Ludu-Royal.apk"
         const val DEFAULT_VERSION_URL =
             "https://raw.githubusercontent.com/rahatshari/Bangla-Ludu-Royal/main/dist/version.json"
         private const val APK_FILE_NAME = "ludu-royal-update.apk"

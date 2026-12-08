@@ -1,13 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
     <cloud-backup>
+        <!-- Explicit allowlist: back up only non-sensitive player profile & rule preferences -->
         <include domain="sharedpref" path="ludu.xml" />
-        <exclude domain="root" path="no_backup" />
-        <exclude domain="file" path="ludu_secure_vault" />
     </cloud-backup>
     <device-transfer>
         <include domain="sharedpref" path="ludu.xml" />
-        <exclude domain="root" path="no_backup" />
-        <exclude domain="file" path="ludu_secure_vault" />
     </device-transfer>
 </data-extraction-rules>

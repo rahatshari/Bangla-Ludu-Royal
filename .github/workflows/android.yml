@@ -1,11 +1,21 @@
-name: Android APK Build
+name: Android APK Build & Release
 
 on:
   push:
-    branches: [ "main", "**" ]
+    branches: [ "main" ]
+    tags: [ "v*" ]
   pull_request:
     branches: [ "main" ]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional Release Tag to publish under GitHub Releases (e.g. v2.3.0)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -24,14 +34,39 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x ./gradlew
 
-      - name: Run unit tests & build Debug APK
-        run: ./gradlew testDebugUnitTest assembleDebug --no-daemon
+      - name: Run unit tests & build Signed Release + Debug APKs
+        run: ./gradlew testDebugUnitTest assembleRelease assembleDebug --no-daemon
 
-      - name: Rename APK for easy download
-        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/ludu-royal-debug.apk
+      - name: Prepare Release APK assets
+        id: prep
+        run: |
+          mkdir -p release-assets
+          TAG_NAME="${{ github.event.inputs.release_tag }}"
+          if [ -z "$TAG_NAME" ] && [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            TAG_NAME="${GITHUB_REF#refs/tags/}"
+          fi
+          cp app/build/outputs/apk/release/app-release.apk release-assets/Bangla-Ludu-Royal.apk
+          cp app/build/outputs/apk/debug/app-debug.apk release-assets/ludu-royal-debug.apk
+          if [ -n "$TAG_NAME" ]; then
+            cp app/build/outputs/apk/release/app-release.apk "release-assets/Bangla-Ludu-Royal-${TAG_NAME}.apk"
+          fi
+          echo "tag_name=$TAG_NAME" >> "$GITHUB_OUTPUT"
 
       - name: Upload Ludu Royal APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ludu-royal-apk
-          path: app/build/outputs/apk/debug/ludu-royal-debug.apk
+          name: bangla-ludu-royal-apk
+          path: release-assets/*.apk
+
+      - name: Publish APK to GitHub Releases
+        if: steps.prep.outputs.tag_name != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.prep.outputs.tag_name }}
+          name: "বাংলা লুডু রয়্যাল ${{ steps.prep.outputs.tag_name }} (Stable Release)"
+          generate_release_notes: true
+          make_latest: true
+          files: |
+            release-assets/Bangla-Ludu-Royal.apk
+            release-assets/Bangla-Ludu-Royal-${{ steps.prep.outputs.tag_name }}.apk
+            release-assets/ludu-royal-debug.apk

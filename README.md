@@ -1,8 +1,12 @@
-# লুডু রয়্যাল (Bangla Ludu Modern) — Android (Kotlin + Jetpack Compose)
+# বাংলা লুডু রয়্যাল (Bangla Ludu Royal) — Android (Kotlin + Jetpack Compose)
 
-ইন্টারনেট ছাড়াই বন্ধু ও পরিবারের সাথে খেলার জন্য আধুনিক ফিচারসমৃদ্ধ একটি সম্পূর্ণ **বাংলা লুডু** অ্যাপ।
+[![Latest Release](https://img.shields.io/github/v/release/rahatshari/Bangla-Ludu-Royal?label=Release&color=success)](https://github.com/rahatshari/Bangla-Ludu-Royal/releases/latest)
 
-📥 **সরাসরি APK ডাউনলোড করুন:** [ludu-royal-debug.apk](https://github.com/rahatshari/Bangla-Ludu-Royal/raw/main/dist/ludu-royal-debug.apk) *(অথবা GitHub Actions-এর Artifacts থেকে `ludu-royal-apk` ডাউনলোড করুন)*
+ইন্টারনেট ছাড়াই বন্ধু ও পরিবারের সাথে খেলার জন্য আধুনিক 3D ফিচারসমৃদ্ধ একটি সম্পূর্ণ **বাংলা লুডু** অ্যাপ।
+
+📥 **অফিসিয়াল রিলিজ ও APK ডাউনলোড:**
+- 🚀 **[GitHub Releases (সর্বশেষ রিলিজ ভার্সন দেখুন)](https://github.com/rahatshari/Bangla-Ludu-Royal/releases/latest)**
+- 📦 **[সরাসরি APK ডাউনলোড (`Bangla-Ludu-Royal.apk`)](https://github.com/rahatshari/Bangla-Ludu-Royal/releases/latest/download/Bangla-Ludu-Royal.apk)**
 
 ## মূল ফিচারসমূহ
 

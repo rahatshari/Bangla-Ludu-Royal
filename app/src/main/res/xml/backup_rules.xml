@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
-    <!-- Back up only non-sensitive player profile & rule preferences; exclude all session/key material -->
+    <!-- Explicit allowlist: back up only non-sensitive player profile & rule preferences; all vault/session files remain excluded -->
     <include domain="sharedpref" path="ludu.xml" />
-    <exclude domain="root" path="no_backup" />
-    <exclude domain="file" path="ludu_secure_vault" />
 </full-backup-content>
