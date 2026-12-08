@@ -277,4 +277,29 @@
     <string name="court_pick_partner">Move Team Token!</string>
     <string name="court_ai_turn">Rolling…</string>
     <string name="court_waiting">Waiting</string>
+
+    <!-- Phase 2.3: Clean Docks, Friends Team Play, Wi-Fi/BT Team Ludo & In-App APK Download Manager -->
+    <string name="friends_local_lobby_title">Play with Friends</string>
+    <string name="friends_team_2v2_chip">Team (2v2)</string>
+    <string name="multiplayer_mode_solo">Solo Match</string>
+    <string name="multiplayer_mode_team">Team Ludo (2v2)</string>
+    <string name="team_ludu_hub_title">Choose Team Ludo (2v2) Mode</string>
+    <string name="team_ludu_same_phone">Same Phone Team Ludo (4 Players)</string>
+    <string name="team_ludu_wifi">Wi-Fi / Hotspot Team Ludo</string>
+    <string name="team_ludu_bt">Bluetooth Team Ludo</string>
+    <string name="tap_seat_mp_hint">Tap an empty seat to add a player on this phone or keep empty for remote phones (⇅ swap)</string>
+    <string name="apk_manager_section">APK Download &amp; Install Manager</string>
+    <string name="apk_installed_ver">Installed Version: v%1$s (Code %2$d)</string>
+    <string name="apk_remote_ver">Available Version: v%1$s</string>
+    <string name="apk_url_label">APK Download URL</string>
+    <string name="apk_check_btn">Check Update</string>
+    <string name="apk_download_btn">Download APK</string>
+    <string name="apk_downloading_status">Downloading… %1$d%% (%2$s)</string>
+    <string name="apk_cancel_btn">Cancel Download</string>
+    <string name="apk_ready_status">Download Complete (%1$s) — Ready to Install In-App</string>
+    <string name="apk_install_btn">Install APK Now</string>
+    <string name="apk_perm_needed">Grant permission in Settings to install APK directly from this app</string>
+    <string name="apk_grant_perm_btn">Allow App Installs</string>
+    <string name="apk_delete_btn">Delete APK</string>
+    <string name="apk_error_status">Download Error: %1$s</string>
 </resources>

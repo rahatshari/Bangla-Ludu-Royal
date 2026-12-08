@@ -277,4 +277,29 @@
     <string name="court_pick_partner">দলের গুটি চালুন!</string>
     <string name="court_ai_turn">চালছে…</string>
     <string name="court_waiting">অপেক্ষায়</string>
+
+    <!-- Phase 2.3: Clean Docks, Friends Team Play, Wi-Fi/BT Team Ludo & In-App APK Download Manager -->
+    <string name="friends_local_lobby_title">বন্ধুদের সাথে খেলুন</string>
+    <string name="friends_team_2v2_chip">টিম (২ বনাম ২)</string>
+    <string name="multiplayer_mode_solo">একক খেলা</string>
+    <string name="multiplayer_mode_team">টিম লুডু (২ বনাম ২)</string>
+    <string name="team_ludu_hub_title">টিম লুডু (২ বনাম ২) মাধ্যম</string>
+    <string name="team_ludu_same_phone">একই ফোনে টিম লুডু (৪ জন)</string>
+    <string name="team_ludu_wifi">ওয়াইফাই / হটস্পটে টিম লুডু</string>
+    <string name="team_ludu_bt">ব্লুটুথে টিম লুডু</string>
+    <string name="tap_seat_mp_hint">খালি আসনে ট্যাপ করে এই ফোনে বন্ধু যোগ করুন বা অন্য ফোনের জন্য খালি রাখুন (⇅ কোট বদলান)</string>
+    <string name="apk_manager_section">APK ডাউনলোড ও ইনস্টল ম্যানেজার</string>
+    <string name="apk_installed_ver">বর্তমান সংস্করণ: v%1$s (কোড %2$d)</string>
+    <string name="apk_remote_ver">উপলব্ধ সংস্করণ: v%1$s</string>
+    <string name="apk_url_label">APK ডাউনলোড লিংক (URL)</string>
+    <string name="apk_check_btn">আপডেট চেক</string>
+    <string name="apk_download_btn">APK ডাউনলোড করুন</string>
+    <string name="apk_downloading_status">ডাউনলোড হচ্ছে… %1$d%% (%2$s)</string>
+    <string name="apk_cancel_btn">ডাউনলোড বাতিল করুন</string>
+    <string name="apk_ready_status">ডাউনলোড সম্পন্ন (%1$s) — অ্যাপের ভেতর থেকেই ইনস্টল করুন</string>
+    <string name="apk_install_btn">এখনই ইনস্টল করুন</string>
+    <string name="apk_perm_needed">অ্যাপের ভেতর থেকে APK ইনস্টল করতে সেটিংস থেকে অনুমতি দিন</string>
+    <string name="apk_grant_perm_btn">ইনস্টলের অনুমতি দিন</string>
+    <string name="apk_delete_btn">APK মুছুন</string>
+    <string name="apk_error_status">ডাউনলোড ত্রুটি: %1$s</string>
 </resources>

@@ -43,6 +43,7 @@ import com.ludu.game.net.RejectReason
 import com.ludu.game.net.RoomSecurity
 import com.ludu.game.net.Seat
 import com.ludu.game.net.SeatType
+import com.ludu.game.updater.ApkDownloadManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -263,6 +264,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         soundEnabled = prefs.soundEnabled
         hapticsEnabled = prefs.hapticsEnabled
     }
+    val apkUpdater = ApkDownloadManager(app.applicationContext, viewModelScope)
 
     var screen by mutableStateOf(Screen.HOME); private set
     private var screenBeforeRules = Screen.HOME
@@ -480,8 +482,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     fun onAppForegroundChanged(inForeground: Boolean) {
         if (appInForeground == inForeground) return
         appInForeground = inForeground
-        if (inForeground && screen == Screen.JOIN && transportKind == TransportKind.BLUETOOTH) {
-            refreshBtEnvironmentState()
+        if (inForeground) {
+            apkUpdater.onAppResumed()
+            if (screen == Screen.JOIN && transportKind == TransportKind.BLUETOOTH) {
+                refreshBtEnvironmentState()
+            }
         }
         syncTimerPauseState()
     }
@@ -645,23 +650,23 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Mode 2: "পাস অ্যান্ড প্লে" — Strictly human players on the same device (2, 3, or 4 players). Zero Computer (AI)!
+     * Mode 2: "বন্ধুদের সাথে খেলুন" — Strictly human players on the same device (2, 3, 4 solo OR 2v2 Team!). Zero Computer (AI)!
      */
     fun startPassAndPlay() {
         leave()
         mode = Mode.LOCAL
         lobbyFlavor = LobbyFlavor.PASS_AND_PLAY
-        configurePassAndPlay(humanCount = 2)
+        configurePassAndPlay(humanCount = 2, teamMode = false)
         screen = Screen.LOBBY
     }
 
-    fun configurePassAndPlay(humanCount: Int) {
+    fun configurePassAndPlay(humanCount: Int, teamMode: Boolean = false) {
         if (lobbyFlavor != LobbyFlavor.PASS_AND_PLAY) return
         swapSelection = null
-        val count = humanCount.coerceIn(2, 4)
+        val count = if (teamMode) 4 else humanCount.coerceIn(2, 4)
         rules = rules.copy(
-            teamPlay = false,
-            partnerSharedControl = false,
+            teamPlay = teamMode,
+            partnerSharedControl = teamMode,
             quickMode = false,
             startWithOneOut = false,
         )
@@ -687,6 +692,28 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 Seat(PlayerColor.BLUE, "$pLabel 4", SeatType.LOCAL, HOST_ID, "💎", isProfile = false),
             )
         }
+    }
+
+    /** Pre-configures 2v2 Team Ludo rules before hosting Wi-Fi / Hotspot or Bluetooth Team Ludo rooms. */
+    fun prepareTeamMultiplayerRules() {
+        rules = rules.copy(
+            teamPlay = true,
+            partnerSharedControl = true,
+            quickMode = false,
+            startWithOneOut = false,
+        )
+        prefs.rules = rules
+    }
+
+    /** Toggles Solo vs 2v2 Team Ludo inside a Wi-Fi or Bluetooth Host Lobby. */
+    fun setMultiplayerTeamPlay(teamEnabled: Boolean) {
+        if (mode == Mode.CLIENT) return
+        updateRules(
+            rules.copy(
+                teamPlay = teamEnabled,
+                partnerSharedControl = if (teamEnabled) true else false,
+            ),
+        )
     }
 
     /**
@@ -739,11 +766,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Phase 2.2 Strict Mode-Specific Seat Toggle:
+     * Mode-Specific Seat Toggle:
      * - VS_COMPUTER: Human profile seat stays LOCAL; opponent seats toggle strictly AI <-> EMPTY.
-     * - PASS_AND_PLAY: Seats toggle strictly LOCAL (human) <-> EMPTY (never AI!).
+     * - PASS_AND_PLAY ("বন্ধুদের সাথে খেলুন"): Seats toggle strictly LOCAL (human) <-> EMPTY (never AI!).
      * - TEAM_2V2: All 4 seats are human LOCAL; tapping triggers court/team swap selection.
-     * - MULTIPLAYER (HOST): Seats are Host (LOCAL) or waiting for Remote Friends (EMPTY / REMOTE) — never AI!
+     * - MULTIPLAYER (Wi-Fi / Bluetooth HOST): Non-profile non-remote seats toggle EMPTY (for remote phones) <-> LOCAL (extra human on host phone) so 2v2 Team Ludo works across 2, 3, or 4 phones — never AI!
      */
     fun cycleSeat(index: Int) {
         if (mode == Mode.CLIENT) return
@@ -761,6 +788,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 seats = seats.toMutableList().also { it[index] = next }
             }
             LobbyFlavor.PASS_AND_PLAY -> {
+                if (rules.teamPlay) {
+                    onSwapSeatClicked(index)
+                    return
+                }
                 val next = if (s.type == SeatType.EMPTY) humanSeat(s.color, index) else Seat(s.color)
                 seats = seats.toMutableList().also { it[index] = next }
             }
@@ -768,8 +799,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 onSwapSeatClicked(index)
             }
             LobbyFlavor.MULTIPLAYER -> {
-                // In Wi-Fi / Bluetooth rooms, seats belong strictly to Host + Remote Friends (no Computer bots)
-                return
+                if (s.isProfile) return
+                val next = if (s.type == SeatType.EMPTY) humanSeat(s.color, index) else Seat(s.color)
+                seats = seats.toMutableList().also { it[index] = next }
             }
         }
         if (mode == Mode.HOST) broadcastLobby()

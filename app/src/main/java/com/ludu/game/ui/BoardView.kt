@@ -4,12 +4,10 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateOffsetAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
@@ -1075,55 +1073,40 @@ fun Dice(
     size: Dp = 64.dp,
 ) {
     var shown by remember { mutableIntStateOf(if (value in 1..6) value else 6) }
+    var lastSeenRollId by remember { mutableIntStateOf(rollId) }
     val rotation = remember { Animatable(0f) }
-    val bounce = remember { Animatable(1f) }
-    val landingRing = remember { Animatable(1f) }
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
     LaunchedEffect(rollId, value) {
-        if (rollId > 0) {
+        if (rollId > lastSeenRollId && rollId > 0) {
+            lastSeenRollId = rollId
             rotation.snapTo(0f)
-            bounce.snapTo(1.20f)
-            repeat(7) {
+            repeat(4) {
                 shown = Random.nextInt(1, 7)
-                rotation.animateTo(rotation.value + 52f, tween(42))
+                rotation.animateTo(rotation.value + 90f, tween(30))
             }
             shown = if (value in 1..6) value else 6
-            rotation.animateTo(360f, tween(90))
-            coroutineScope {
-                launch {
-                    bounce.animateTo(0.93f, tween(65, easing = FastOutSlowInEasing))
-                    bounce.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium))
-                }
-                launch {
-                    landingRing.snapTo(0f)
-                    landingRing.animateTo(1f, tween(340, easing = FastOutSlowInEasing))
-                }
-            }
             rotation.snapTo(0f)
-        } else if (value in 1..6) {
-            shown = value
+        } else {
+            lastSeenRollId = rollId
+            if (value in 1..6) {
+                shown = value
+            }
         }
     }
-    val pulseState = rememberInfiniteTransition(label = "dice").animateFloat(
-        1f, 1.07f, infiniteRepeatable(tween(520), RepeatMode.Reverse), label = "dicePulse",
-    )
 
     Box(
-        modifier = Modifier.size(size + 8.dp),
+        modifier = Modifier.size(size + 6.dp),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            val b = bounce.value
-            val lr = landingRing.value
-            val shadowRadius = (this.size.minDimension * 0.45f) * (2f - b.coerceIn(0.88f, 1.25f))
-            val shadowAlpha = if (b > 1.05f) 0.18f else 0.34f
+            val shadowRadius = this.size.minDimension * 0.45f
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        Color.Black.copy(alpha = shadowAlpha),
-                        color.copy(alpha = shadowAlpha * 0.55f),
+                        Color.Black.copy(alpha = 0.32f),
+                        color.copy(alpha = 0.16f),
                         Color.Transparent,
                     ),
                     center = Offset(this.size.width * 0.5f, this.size.height * 0.58f),
@@ -1132,27 +1115,16 @@ fun Dice(
                 radius = shadowRadius.coerceAtLeast(1f),
                 center = Offset(this.size.width * 0.5f, this.size.height * 0.58f),
             )
-            if (lr < 1f) {
-                val rAlpha = (1f - lr) * 0.55f
-                drawCircle(
-                    color = LudoColors.Gold.copy(alpha = rAlpha),
-                    radius = this.size.minDimension * (0.36f + lr * 0.24f),
-                    center = center,
-                    style = Stroke(width = this.size.minDimension * 0.05f * (1f - lr)),
-                )
-            }
         }
 
-        // Recessed Metallic Pink-Silver Tray + Glossy 3D Sky-Blue / Active-Color Cube (Reference 2 style!)
+        // Static, zero-dock-bounce 3D Dice Tray + Cube (no turn-transfer animation!)
         Box(
             Modifier
                 .size(size)
                 .graphicsLayer {
-                    val pressScale = if (isPressed && enabled) 0.91f else 1f
-                    val idlePulse = if (enabled) pulseState.value else 1f
-                    val s = idlePulse * bounce.value * pressScale
-                    scaleX = s
-                    scaleY = s
+                    val pressScale = if (isPressed && enabled) 0.93f else 1f
+                    scaleX = pressScale
+                    scaleY = pressScale
                     rotationZ = rotation.value
                 }
                 .clip(RoundedCornerShape(16.dp))
