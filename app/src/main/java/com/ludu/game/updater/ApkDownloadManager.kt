@@ -212,8 +212,8 @@ class ApkDownloadManager(
         } catch (_: Exception) {
             null
         }
-        installedVersionName = pkgInfo?.versionName ?: "2.4.0"
-        installedVersionCode = pkgInfo?.let { PackageInfoCompat.getLongVersionCode(it).toInt() } ?: 4
+        installedVersionName = pkgInfo?.versionName ?: "2.4.1"
+        installedVersionCode = pkgInfo?.let { PackageInfoCompat.getLongVersionCode(it).toInt() } ?: 20401
         refreshExistingDownloadedApk()
         if (autoUpdateEnabled) {
             checkLatestVersion(silent = true, force = true)
@@ -519,11 +519,36 @@ class ApkDownloadManager(
         return installFileInternal(file)
     }
 
+    @Suppress("DEPRECATION")
+    private fun hasMatchingSignatureWithInstalled(file: File): Boolean = try {
+        val pm = appContext.packageManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val installedInfo = pm.getPackageInfo(appContext.packageName, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
+            val archiveInfo = pm.getPackageArchiveInfo(file.absolutePath, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
+            val instCerts = installedInfo.signingInfo?.apkContentsSigners?.map { it.toByteArray().contentHashCode() }?.toSet()
+            val archCerts = archiveInfo?.signingInfo?.apkContentsSigners?.map { it.toByteArray().contentHashCode() }?.toSet()
+            if (instCerts.isNullOrEmpty() || archCerts.isNullOrEmpty()) true else instCerts.intersect(archCerts).isNotEmpty()
+        } else {
+            val installedInfo = pm.getPackageInfo(appContext.packageName, android.content.pm.PackageManager.GET_SIGNATURES)
+            val archiveInfo = pm.getPackageArchiveInfo(file.absolutePath, android.content.pm.PackageManager.GET_SIGNATURES)
+            val instCerts = installedInfo.signatures?.map { it.toByteArray().contentHashCode() }?.toSet()
+            val archCerts = archiveInfo?.signatures?.map { it.toByteArray().contentHashCode() }?.toSet()
+            if (instCerts.isNullOrEmpty() || archCerts.isNullOrEmpty()) true else instCerts.intersect(archCerts).isNotEmpty()
+        }
+    } catch (_: Exception) {
+        true
+    }
+
     private fun installFileInternal(file: File): Boolean {
         if (!canInstallPackages()) {
             pendingInstallAfterPermission = true
             stage = ApkDownloadStage.NEEDS_INSTALL_PERMISSION
             openUnknownSourcesSettings()
+            return false
+        }
+        if (!hasMatchingSignatureWithInstalled(file)) {
+            stage = ApkDownloadStage.ERROR
+            errorMessage = "পুরোনো ভার্সনের সিগনেচার আলাদা — শুধু একবার আগের অ্যাপটি Uninstall করে নতুন APK ইনস্টল করুন (এরপর থেকে সব আপডেট সরাসরি ইনস্টল হবে)।"
             return false
         }
         return try {
@@ -532,9 +557,15 @@ class ApkDownloadManager(
                 "${appContext.packageName}.fileprovider",
                 file,
             )
+            @Suppress("DEPRECATION")
             val installIntent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(contentUri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
+                addFlags(
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP,
+                )
             }
             appContext.startActivity(installIntent)
             showUpdatePopup = false

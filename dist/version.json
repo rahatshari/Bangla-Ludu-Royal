@@ -1,7 +1,7 @@
 {
-  "versionCode": 4,
-  "versionName": "2.4.0",
+  "versionCode": 20401,
+  "versionName": "2.4.1",
   "apkUrl": "https://github.com/rahatshari/Bangla-Ludu-Royal/releases/latest/download/Bangla-Ludu-Royal.apk",
-  "notesBn": "v2.4.0: নিজের কোর্ট সব সময় ডান পাশের নিচে থাকবে, উপরের সারিতে গুটি কেটে যাওয়ার সমস্যা সমাধান এবং লিংক ছাড়াই পপ-আপসহ অটো আপডেট সুবিধা।",
-  "notesEn": "v2.4.0: Own court always anchored at bottom-right, fixed top-row 3D pawn clipping, and added URL-free Auto-Update toggle with in-app update popup."
+  "notesBn": "v2.4.1: স্থায়ী APK সিগনেচার ফিক্স (ভবিষ্যতের সব আপডেট আনইনস্টল ছাড়াই সরাসরি ইনস্টল হবে), ডান-নিচে নিজের কোর্ট, আনক্লিপড ৩ডি গুটি ও পপ-আপসহ অটো আপডেট।",
+  "notesEn": "v2.4.1: Permanent APK signing key fix for seamless in-place updates, bottom-right player court, unclipped top-row 3D pawns, and URL-free Auto-Update popup."
 }

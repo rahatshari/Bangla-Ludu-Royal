@@ -5,6 +5,21 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+fun computeVersionCodeFromName(verName: String, fallback: Int = 20401): Int {
+    val parts = verName.trim().removePrefix("v").removePrefix("V")
+        .split('.', '-', '_')
+        .mapNotNull { it.toIntOrNull() }
+    if (parts.isEmpty()) return fallback
+    val major = parts.getOrElse(0) { 2 }
+    val minor = parts.getOrElse(1) { 4 }
+    val patch = parts.getOrElse(2) { 1 }
+    return (major * 10_000 + minor * 100 + patch).coerceAtLeast(fallback)
+}
+
+val rawReleaseTag = (project.findProperty("releaseTag") as? String)?.trim().orEmpty()
+val resolvedVersionName = rawReleaseTag.removePrefix("v").removePrefix("V").ifBlank { "2.4.1" }
+val resolvedVersionCode = computeVersionCodeFromName(resolvedVersionName, fallback = 20401)
+
 android {
     namespace = "com.ludu.game"
     compileSdk = 35
@@ -13,14 +28,39 @@ android {
         applicationId = "com.ludu.game"
         minSdk = 24
         targetSdk = 35
-        versionCode = 4
-        versionName = "2.4.0"
+        versionCode = resolvedVersionCode
+        versionName = resolvedVersionName
+    }
+
+    signingConfigs {
+        // Lock BOTH debug and release builds to the same permanent project keystore so local builds,
+        // GitHub Actions CI builds, and In-App Auto-Updates NEVER hit Android signature conflicts!
+        val fixedKeystore = file(System.getenv("RELEASE_STORE_FILE") ?: "keystore/ludu-royal-signing.keystore")
+        val fixedStorePassword = System.getenv("RELEASE_STORE_PASSWORD") ?: "android"
+        val fixedKeyAlias = System.getenv("RELEASE_KEY_ALIAS") ?: "androiddebugkey"
+        val fixedKeyPassword = System.getenv("RELEASE_KEY_PASSWORD") ?: "android"
+
+        getByName("debug") {
+            storeFile = fixedKeystore
+            storePassword = fixedStorePassword
+            keyAlias = fixedKeyAlias
+            keyPassword = fixedKeyPassword
+        }
+        create("release") {
+            storeFile = fixedKeystore
+            storePassword = fixedStorePassword
+            keyAlias = fixedKeyAlias
+            keyPassword = fixedKeyPassword
+        }
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
