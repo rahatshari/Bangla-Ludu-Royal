@@ -55,6 +55,7 @@ import kotlinx.coroutines.withContext
 enum class Screen { HOME, LOBBY, JOIN, GAME, RULES, SETTINGS, STATS }
 enum class Mode { LOCAL, HOST, CLIENT }
 enum class TransportKind { WIFI, BLUETOOTH }
+enum class LobbyFlavor { VS_COMPUTER, PASS_AND_PLAY, TEAM_2V2, MULTIPLAYER }
 
 data class Status(@StringRes val res: Int, val arg: String = "")
 
@@ -267,6 +268,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     private var screenBeforeRules = Screen.HOME
     var mode by mutableStateOf(Mode.LOCAL); private set
     var transportKind by mutableStateOf(TransportKind.WIFI); private set
+    var lobbyFlavor by mutableStateOf(LobbyFlavor.PASS_AND_PLAY); private set
 
     var seats by mutableStateOf(defaultSeats()); private set
     var swapSelection by mutableStateOf<Int?>(null); private set
@@ -486,6 +488,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openJoin(kind: TransportKind) {
         leave(preserveReconnect = true)
+        lobbyFlavor = LobbyFlavor.MULTIPLAYER
         transportKind = kind
         foundLan.clear(); foundBt.clear()
         btScanning = false
@@ -561,7 +564,13 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         prefs.rules = r
         if (enabledTeamNow && mode == Mode.LOCAL) {
             seats = seats.mapIndexed { i, it ->
-                if (it.type == SeatType.EMPTY) aiSeat(it.color, i) else it
+                if (it.type != SeatType.EMPTY) {
+                    it
+                } else if (lobbyFlavor == LobbyFlavor.VS_COMPUTER) {
+                    aiSeat(it.color, i)
+                } else {
+                    humanSeat(it.color, i)
+                }
             }
         }
         if (mode == Mode.HOST) broadcastLobby()
@@ -571,108 +580,136 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     fun resetRules() = updateRules(RuleSet())
 
-    // =================================================================== lobby / seats & quick modes
+    // =================================================================== lobby / seats & distinct non-overlapping modes (Phase 2.2)
 
     private fun aiSeat(color: PlayerColor, index: Int): Seat {
         val aiAvatars = listOf("🤖", "🦁", "🐯", "🦅")
-        return Seat(color, str(R.string.computer), SeatType.AI, HOST_ID, avatar = aiAvatars[index % aiAvatars.size], isProfile = false)
+        return Seat(color, "${str(R.string.computer)} $index", SeatType.AI, HOST_ID, avatar = aiAvatars[index % aiAvatars.size], isProfile = false)
     }
 
-    fun startBanglaTeam() {
-        updateRules(
-            rules.copy(
-                teamPlay = true,
-                partnerSharedControl = true,
-                quickMode = false,
-                startWithOneOut = false,
-            ),
+    private fun humanSeat(color: PlayerColor, index: Int): Seat {
+        val localAvatars = listOf(playerAvatar, "🌟", "🔥", "💎")
+        val assignProfile = seats.noneIndexed { i, existing -> i != index && existing.type == SeatType.LOCAL && existing.isProfile }
+        return Seat(
+            color = color,
+            name = if (assignProfile) playerName else "${str(R.string.player)} ${index + 1}",
+            type = SeatType.LOCAL,
+            owner = HOST_ID,
+            avatar = if (assignProfile) playerAvatar else localAvatars[index % localAvatars.size],
+            isProfile = assignProfile,
         )
-        startLocal()
     }
 
-    fun startQuickRush() {
-        updateRules(
-            rules.copy(
-                quickMode = true,
-                startWithOneOut = true,
-            ),
-        )
-        startLocal()
-    }
-
-    fun startClassicSolo() {
-        updateRules(
-            rules.copy(
-                teamPlay = false,
-                partnerSharedControl = false,
-                quickMode = false,
-                startWithOneOut = false,
-            ),
-        )
-        startLocal()
-    }
-
-    /** Dedicated "Play vs Computer" mode card starter (Human RED vs 3 smart AI bots or configurable in Lobby). */
+    /**
+     * Mode 1: "কম্পিউটারের সাথে খেলুন" — ONLY mode with Computer (AI) opponents!
+     */
     fun startVsComputer() {
-        updateRules(
-            rules.copy(
-                teamPlay = false,
-                partnerSharedControl = false,
-                quickMode = false,
-                startWithOneOut = false,
-            ),
-        )
         leave()
         mode = Mode.LOCAL
-        seats = listOf(
-            Seat(PlayerColor.RED, playerName, SeatType.LOCAL, HOST_ID, playerAvatar, isProfile = true),
-            aiSeat(PlayerColor.GREEN, 1),
-            aiSeat(PlayerColor.YELLOW, 2),
-            aiSeat(PlayerColor.BLUE, 3),
-        )
+        lobbyFlavor = LobbyFlavor.VS_COMPUTER
+        configureVsComputer(playerCount = 4, teamMode = false)
         screen = Screen.LOBBY
     }
 
-    /** Dedicated "Pass & Play" mode card starter (2 human players pre-seated on this device, expandable to 4). */
-    fun startPassAndPlay() {
-        updateRules(
-            rules.copy(
-                teamPlay = false,
-                partnerSharedControl = false,
-                quickMode = false,
-                startWithOneOut = false,
-            ),
+    fun configureVsComputer(playerCount: Int, teamMode: Boolean = false) {
+        if (lobbyFlavor != LobbyFlavor.VS_COMPUTER) return
+        swapSelection = null
+        val effectiveCount = if (teamMode) 4 else playerCount.coerceIn(2, 4)
+        rules = rules.copy(
+            teamPlay = teamMode,
+            partnerSharedControl = teamMode,
+            quickMode = false,
+            startWithOneOut = false,
         )
-        leave()
-        mode = Mode.LOCAL
-        val p2Name = "${str(R.string.player)} 2"
-        seats = listOf(
-            Seat(PlayerColor.RED, playerName, SeatType.LOCAL, HOST_ID, playerAvatar, isProfile = true),
-            Seat(PlayerColor.GREEN),
-            Seat(PlayerColor.YELLOW, p2Name, SeatType.LOCAL, HOST_ID, "🔥", isProfile = false),
-            Seat(PlayerColor.BLUE),
-        )
-        screen = Screen.LOBBY
-    }
-
-    fun startLocal() {
-        leave()
-        mode = Mode.LOCAL
-        seats = if (rules.teamPlay) {
-            listOf(
+        prefs.rules = rules
+        seats = when (effectiveCount) {
+            2 -> listOf(
+                Seat(PlayerColor.RED, playerName, SeatType.LOCAL, HOST_ID, playerAvatar, isProfile = true),
+                Seat(PlayerColor.GREEN),
+                aiSeat(PlayerColor.YELLOW, 1),
+                Seat(PlayerColor.BLUE),
+            )
+            3 -> listOf(
+                Seat(PlayerColor.RED, playerName, SeatType.LOCAL, HOST_ID, playerAvatar, isProfile = true),
+                aiSeat(PlayerColor.GREEN, 1),
+                aiSeat(PlayerColor.YELLOW, 2),
+                Seat(PlayerColor.BLUE),
+            )
+            else -> listOf(
                 Seat(PlayerColor.RED, playerName, SeatType.LOCAL, HOST_ID, playerAvatar, isProfile = true),
                 aiSeat(PlayerColor.GREEN, 1),
                 aiSeat(PlayerColor.YELLOW, 2),
                 aiSeat(PlayerColor.BLUE, 3),
             )
-        } else {
-            listOf(
+        }
+    }
+
+    /**
+     * Mode 2: "পাস অ্যান্ড প্লে" — Strictly human players on the same device (2, 3, or 4 players). Zero Computer (AI)!
+     */
+    fun startPassAndPlay() {
+        leave()
+        mode = Mode.LOCAL
+        lobbyFlavor = LobbyFlavor.PASS_AND_PLAY
+        configurePassAndPlay(humanCount = 2)
+        screen = Screen.LOBBY
+    }
+
+    fun configurePassAndPlay(humanCount: Int) {
+        if (lobbyFlavor != LobbyFlavor.PASS_AND_PLAY) return
+        swapSelection = null
+        val count = humanCount.coerceIn(2, 4)
+        rules = rules.copy(
+            teamPlay = false,
+            partnerSharedControl = false,
+            quickMode = false,
+            startWithOneOut = false,
+        )
+        prefs.rules = rules
+        val pLabel = str(R.string.player)
+        seats = when (count) {
+            2 -> listOf(
                 Seat(PlayerColor.RED, playerName, SeatType.LOCAL, HOST_ID, playerAvatar, isProfile = true),
                 Seat(PlayerColor.GREEN),
-                aiSeat(PlayerColor.YELLOW, 2),
+                Seat(PlayerColor.YELLOW, "$pLabel 2", SeatType.LOCAL, HOST_ID, "🔥", isProfile = false),
                 Seat(PlayerColor.BLUE),
             )
+            3 -> listOf(
+                Seat(PlayerColor.RED, playerName, SeatType.LOCAL, HOST_ID, playerAvatar, isProfile = true),
+                Seat(PlayerColor.GREEN, "$pLabel 2", SeatType.LOCAL, HOST_ID, "🌟", isProfile = false),
+                Seat(PlayerColor.YELLOW, "$pLabel 3", SeatType.LOCAL, HOST_ID, "🔥", isProfile = false),
+                Seat(PlayerColor.BLUE),
+            )
+            else -> listOf(
+                Seat(PlayerColor.RED, playerName, SeatType.LOCAL, HOST_ID, playerAvatar, isProfile = true),
+                Seat(PlayerColor.GREEN, "$pLabel 2", SeatType.LOCAL, HOST_ID, "🌟", isProfile = false),
+                Seat(PlayerColor.YELLOW, "$pLabel 3", SeatType.LOCAL, HOST_ID, "🔥", isProfile = false),
+                Seat(PlayerColor.BLUE, "$pLabel 4", SeatType.LOCAL, HOST_ID, "💎", isProfile = false),
+            )
         }
+    }
+
+    /**
+     * Mode 3: "টিম লুডু (২ বনাম ২)" — Dedicated 4-human-player 2v2 Partnership mode (Red+Yellow vs Green+Blue). Zero AI!
+     */
+    fun startBanglaTeam() {
+        leave()
+        mode = Mode.LOCAL
+        lobbyFlavor = LobbyFlavor.TEAM_2V2
+        rules = rules.copy(
+            teamPlay = true,
+            partnerSharedControl = true,
+            quickMode = false,
+            startWithOneOut = false,
+        )
+        prefs.rules = rules
+        val pLabel = str(R.string.player)
+        seats = listOf(
+            Seat(PlayerColor.RED, playerName, SeatType.LOCAL, HOST_ID, playerAvatar, isProfile = true),
+            Seat(PlayerColor.GREEN, "$pLabel 2", SeatType.LOCAL, HOST_ID, "🌟", isProfile = false),
+            Seat(PlayerColor.YELLOW, "$pLabel 3", SeatType.LOCAL, HOST_ID, "🔥", isProfile = false),
+            Seat(PlayerColor.BLUE, "$pLabel 4", SeatType.LOCAL, HOST_ID, "💎", isProfile = false),
+        )
         screen = Screen.LOBBY
     }
 
@@ -680,6 +717,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         val saved = savedMatch ?: return
         leave()
         mode = Mode.LOCAL
+        lobbyFlavor = when {
+            saved.seats.any { it.type == SeatType.AI } -> LobbyFlavor.VS_COMPUTER
+            saved.rules.teamPlay -> LobbyFlavor.TEAM_2V2
+            else -> LobbyFlavor.PASS_AND_PLAY
+        }
         rules = saved.rules
         engine = GameEngine(saved.rules)
         gameSeats = saved.seats
@@ -696,7 +738,13 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         savedMatch = null
     }
 
-    /** Cycles a seat EMPTY -> LOCAL (human on this phone) -> AI -> EMPTY. Remote seats can't be cycled. */
+    /**
+     * Phase 2.2 Strict Mode-Specific Seat Toggle:
+     * - VS_COMPUTER: Human profile seat stays LOCAL; opponent seats toggle strictly AI <-> EMPTY.
+     * - PASS_AND_PLAY: Seats toggle strictly LOCAL (human) <-> EMPTY (never AI!).
+     * - TEAM_2V2: All 4 seats are human LOCAL; tapping triggers court/team swap selection.
+     * - MULTIPLAYER (HOST): Seats are Host (LOCAL) or waiting for Remote Friends (EMPTY / REMOTE) — never AI!
+     */
     fun cycleSeat(index: Int) {
         if (mode == Mode.CLIENT) return
         if (swapSelection != null) {
@@ -705,22 +753,25 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         }
         val s = seats[index]
         if (s.type == SeatType.REMOTE) return
-        val localAvatars = listOf(playerAvatar, "🌟", "🔥", "💎")
-        val next = when (s.type) {
-            SeatType.EMPTY -> {
-                val assignProfile = seats.noneIndexed { i, existing -> i != index && existing.type == SeatType.LOCAL && existing.isProfile }
-                s.copy(
-                    type = SeatType.LOCAL,
-                    name = if (assignProfile) playerName else localSeatName(index),
-                    owner = HOST_ID,
-                    avatar = if (assignProfile) playerAvatar else localAvatars[index % localAvatars.size],
-                    isProfile = assignProfile,
-                )
+
+        when (lobbyFlavor) {
+            LobbyFlavor.VS_COMPUTER -> {
+                if (s.isProfile) return
+                val next = if (s.type == SeatType.EMPTY) aiSeat(s.color, index) else Seat(s.color)
+                seats = seats.toMutableList().also { it[index] = next }
             }
-            SeatType.LOCAL -> aiSeat(s.color, index)
-            else -> Seat(s.color)
+            LobbyFlavor.PASS_AND_PLAY -> {
+                val next = if (s.type == SeatType.EMPTY) humanSeat(s.color, index) else Seat(s.color)
+                seats = seats.toMutableList().also { it[index] = next }
+            }
+            LobbyFlavor.TEAM_2V2 -> {
+                onSwapSeatClicked(index)
+            }
+            LobbyFlavor.MULTIPLAYER -> {
+                // In Wi-Fi / Bluetooth rooms, seats belong strictly to Host + Remote Friends (no Computer bots)
+                return
+            }
         }
-        seats = seats.toMutableList().also { it[index] = next }
         if (mode == Mode.HOST) broadcastLobby()
     }
 
@@ -746,11 +797,6 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 broadcastLobby()
             }
         }
-    }
-
-    private fun localSeatName(index: Int): String {
-        val hasMain = seats.anyIndexed { i, s -> i != index && s.type == SeatType.LOCAL && s.name == playerName }
-        return if (!hasMain) playerName else "${str(R.string.player)} ${index + 1}"
     }
 
     fun startGame() {
@@ -1187,6 +1233,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         clearHostRecoveryState()
         leave(preserveReconnect = false, wipeDiskSession = true)
         mode = Mode.HOST
+        lobbyFlavor = LobbyFlavor.MULTIPLAYER
         transportKind = kind
         myClientId = HOST_ID
         roomPin = if (kind == TransportKind.WIFI) RoomSecurity.generatePin() else ""
@@ -1229,6 +1276,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
         leave(preserveReconnect = false, wipeDiskSession = false)
         mode = Mode.HOST
+        lobbyFlavor = LobbyFlavor.MULTIPLAYER
         transportKind = TransportKind.WIFI
         myClientId = HOST_ID
         roomPin = snap.registry.roomPin

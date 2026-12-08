@@ -567,7 +567,6 @@ fun Royal3DTopHud(
     wins: Int,
     totalXp: Int,
     bengaliDigits: Boolean,
-    onProfileClick: () -> Unit,
 ) {
     Surface(
         color = Color.Transparent,
@@ -594,10 +593,7 @@ fun Royal3DTopHud(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             // 1. Framed 3D Avatar Box + Name
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.clickable(onClick = onProfileClick),
-            ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(
                     Modifier
                         .size(46.dp)
@@ -619,9 +615,8 @@ fun Royal3DTopHud(
                 )
             }
 
-            // 2. 3D Golden Star Level Badge + Glossy Orange XP Bar (Reference 1 style!)
+            // 2. 3D Golden Star Level Badge + Glossy Orange XP Bar
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                // Recessed dark progress track
                 Box(
                     Modifier
                         .fillMaxWidth()
@@ -645,7 +640,6 @@ fun Royal3DTopHud(
                             ),
                     )
                 }
-                // Overlapping 3D Golden Star Level Medallion
                 Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) {
                     Canvas(Modifier.fillMaxSize()) {
                         val star = Path().apply {
@@ -679,14 +673,12 @@ fun Royal3DTopHud(
             HudStatPill(
                 valueText = wins.formatLocalized(bengaliDigits),
                 isCoinIcon = true,
-                onClick = onProfileClick,
             )
 
             // 4. Glossy Royal Gem XP Counter Pill
             HudStatPill(
                 valueText = totalXp.formatLocalized(bengaliDigits),
                 isCoinIcon = false,
-                onClick = onProfileClick,
             )
         }
     }
@@ -696,12 +688,9 @@ fun Royal3DTopHud(
 private fun HudStatPill(
     valueText: String,
     isCoinIcon: Boolean,
-    onClick: () -> Unit,
 ) {
     Box(
-        Modifier
-            .clickable(onClick = onClick)
-            .height(30.dp),
+        Modifier.height(30.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
         Row(
@@ -965,7 +954,6 @@ private fun DrawScope.drawIsometric3DDice(center: Offset, radius: Float) {
 
 enum class ModeIllustrationKind {
     TEAM_2V2,
-    FRIENDS,
     COMPUTER,
     PASS_PLAY,
     WIFI,
@@ -984,6 +972,8 @@ fun Glossy3DModeCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     badgeText: String? = null,
+    subtitleText: String? = null,
+    horizontalLayout: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val isPressed by interaction.collectIsPressedAsState()
@@ -999,7 +989,7 @@ fun Glossy3DModeCard(
     )
     val corner = 22.dp
     val shape = RoundedCornerShape(corner)
-    val cardHeight = 132.dp
+    val cardHeight = if (horizontalLayout) 106.dp else 130.dp
 
     Box(
         modifier = modifier
@@ -1032,7 +1022,7 @@ fun Glossy3DModeCard(
                 .background(Brush.verticalGradient(listOf(topColor, bottomColor)))
                 .border(2.2.dp, borderColor, shape),
         ) {
-            // Curved Upper Glass Sheen Arc (signature Reference 1 card gloss!)
+            // Curved Upper Glass Sheen Arc
             Canvas(Modifier.fillMaxSize()) {
                 val glossPath = Path().apply {
                     moveTo(0f, 0f)
@@ -1055,39 +1045,80 @@ fun Glossy3DModeCard(
                         .align(Alignment.TopEnd)
                         .padding(7.dp)
                         .clip(RoundedCornerShape(50))
-                        .background(Color(0xFF0F172A).copy(alpha = 0.65f))
-                        .border(1.dp, Color.White.copy(alpha = 0.7f), RoundedCornerShape(50))
-                        .padding(horizontal = 7.dp, vertical = 1.5.dp),
+                        .background(Color(0xFF0F172A).copy(alpha = 0.68f))
+                        .border(1.dp, Color.White.copy(alpha = 0.75f), RoundedCornerShape(50))
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
                 ) {
-                    Text(badgeText, color = Color(0xFFFFF59D), fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(badgeText, color = Color(0xFFFFF59D), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
                 }
             }
 
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 8.dp, vertical = 7.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.SpaceBetween,
-            ) {
-                // 3D Mode Illustration Canvas
-                Canvas(
+            if (horizontalLayout) {
+                Row(
                     Modifier
-                        .fillMaxWidth()
-                        .height(74.dp),
+                        .fillMaxSize()
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    drawMode3DIllustration(kind)
+                    Canvas(
+                        Modifier
+                            .width(126.dp)
+                            .height(82.dp),
+                    ) {
+                        drawMode3DIllustration(kind)
+                    }
+                    Column(
+                        Modifier.weight(1f),
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        OutlinedGameText(
+                            text = title,
+                            fontSize = 18.sp,
+                            fillColor = Color.White,
+                            outlineColor = textOutlineColor,
+                            outlineWidthPx = 6f,
+                            textAlign = TextAlign.Start,
+                            maxLines = 1,
+                        )
+                        if (subtitleText != null) {
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                subtitleText,
+                                color = Color(0xFFECFDF5),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                                lineHeight = 15.sp,
+                            )
+                        }
+                    }
                 }
+            } else {
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 8.dp, vertical = 7.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Canvas(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(72.dp),
+                    ) {
+                        drawMode3DIllustration(kind)
+                    }
 
-                // Bold Outlined 3D Bangla Title
-                OutlinedGameText(
-                    text = title,
-                    fontSize = 14.5.sp,
-                    fillColor = Color.White,
-                    outlineColor = textOutlineColor,
-                    outlineWidthPx = 5.5f,
-                    maxLines = 2,
-                )
+                    OutlinedGameText(
+                        text = title,
+                        fontSize = 14.5.sp,
+                        fillColor = Color.White,
+                        outlineColor = textOutlineColor,
+                        outlineWidthPx = 5.5f,
+                        maxLines = 2,
+                    )
+                }
             }
         }
     }
@@ -1100,38 +1131,15 @@ private fun DrawScope.drawMode3DIllustration(kind: ModeIllustrationKind) {
 
     when (kind) {
         ModeIllustrationKind.TEAM_2V2 -> {
-            // Golden Partnership Shield + Red/Yellow & Green/Blue paired 3D pawns
             drawCircle(Color.White.copy(alpha = 0.22f), h * 0.44f, Offset(cx, h * 0.50f))
             drawIllustrated3DPawn(Offset(cx - h * 0.54f, h * 0.88f), h * 0.64f, -10f, LudoColors.RedLight, LudoColors.Red, LudoColors.RedDark)
             drawIllustrated3DPawn(Offset(cx - h * 0.24f, h * 0.92f), h * 0.70f, -3f, LudoColors.YellowLight, LudoColors.Yellow, LudoColors.YellowDark)
             drawIllustrated3DPawn(Offset(cx + h * 0.24f, h * 0.92f), h * 0.70f, 3f, LudoColors.GreenLight, LudoColors.Green, LudoColors.GreenDark)
             drawIllustrated3DPawn(Offset(cx + h * 0.54f, h * 0.88f), h * 0.64f, 10f, LudoColors.BlueLight, LudoColors.Blue, LudoColors.BlueDark)
-            // Center Golden Crown Orb
             drawCircle(Color(0xFF78350F), h * 0.22f, Offset(cx, h * 0.34f))
             drawCircle(Brush.radialGradient(listOf(Color(0xFFFFF59D), Color(0xFFFFB300))), h * 0.19f, Offset(cx, h * 0.32f))
         }
-        ModeIllustrationKind.FRIENDS -> {
-            // Two friendly 3D Pawns + 3D Heart + Chat Bubble (inspired by Reference 1 Friends card)
-            drawIllustrated3DPawn(Offset(cx - h * 0.36f, h * 0.90f), h * 0.72f, -6f, LudoColors.GreenLight, LudoColors.Green, LudoColors.GreenDark)
-            drawIllustrated3DPawn(Offset(cx + h * 0.36f, h * 0.90f), h * 0.72f, 6f, LudoColors.YellowLight, LudoColors.Yellow, LudoColors.YellowDark)
-            // Speech bubble at top
-            drawRoundRect(Color.White, Offset(cx - h * 0.24f, h * 0.06f), Size(h * 0.48f, h * 0.26f), CornerRadius(h * 0.13f))
-            drawCircle(Color(0xFF0284C7), h * 0.05f, Offset(cx - h * 0.09f, h * 0.19f))
-            drawCircle(Color(0xFFF59E0B), h * 0.05f, Offset(cx + h * 0.09f, h * 0.19f))
-            // 3D Glossy Red Heart Emblem in center
-            val hc = Offset(cx, h * 0.62f)
-            val hr = h * 0.22f
-            val heart = Path().apply {
-                moveTo(hc.x, hc.y + hr * 0.95f)
-                cubicTo(hc.x - hr * 1.4f, hc.y + hr * 0.1f, hc.x - hr * 0.8f, hc.y - hr * 0.95f, hc.x, hc.y - hr * 0.30f)
-                cubicTo(hc.x + hr * 0.8f, hc.y - hr * 0.95f, hc.x + hr * 1.4f, hc.y + hr * 0.1f, hc.x, hc.y + hr * 0.95f)
-                close()
-            }
-            drawPath(heart, Brush.radialGradient(listOf(Color(0xFFFF8A80), Color(0xFFE53935), Color(0xFF8E0000)), center = hc - Offset(hr * 0.2f, hr * 0.2f)))
-            drawPath(heart, Color.White.copy(alpha = 0.8f), style = Stroke(2f))
-        }
         ModeIllustrationKind.COMPUTER -> {
-            // 3D Smartphone / AI Bot Screen + Green "VS" Emblem (inspired by Reference 1 Computer card)
             val pw = h * 0.64f
             val ph = h * 0.86f
             val ptl = Offset(cx - pw * 0.5f, h * 0.08f)
@@ -1148,14 +1156,12 @@ private fun DrawScope.drawMode3DIllustration(kind: ModeIllustrationKind) {
                 size = Size(pw * 0.78f, ph * 0.72f),
                 cornerRadius = CornerRadius(7f),
             )
-            // Glowing AI Bot Visor & VS Shield
             drawCircle(Color(0xFF16A34A), h * 0.26f, Offset(cx + pw * 0.26f, h * 0.56f))
             drawCircle(Color.White, h * 0.26f, Offset(cx + pw * 0.26f, h * 0.56f), style = Stroke(3f))
             drawCircle(Color.White, h * 0.07f, Offset(cx - pw * 0.14f, h * 0.42f))
             drawCircle(Color.White, h * 0.07f, Offset(cx + pw * 0.08f, h * 0.42f))
         }
         ModeIllustrationKind.PASS_PLAY -> {
-            // 3D Perspective Tilted Ludo Board + 4 Standing 3D Pawns (inspired by Reference 1 Local card)
             val topW = w * 0.54f
             val botW = w * 0.84f
             val topY = h * 0.40f
@@ -1176,17 +1182,14 @@ private fun DrawScope.drawMode3DIllustration(kind: ModeIllustrationKind) {
                 close()
             }
             drawPath(innerBoard, Color.White)
-            // Colored quadrants hint on perspective board
             drawCircle(LudoColors.Green, h * 0.11f, Offset(cx - botW * 0.24f, h * 0.74f))
             drawCircle(LudoColors.Red, h * 0.11f, Offset(cx + botW * 0.24f, h * 0.74f))
-            // 4 Standing 3D Pawns on the board corners
             drawIllustrated3DPawn(Offset(cx - topW * 0.26f, h * 0.54f), h * 0.42f, 0f, LudoColors.YellowLight, LudoColors.Yellow, LudoColors.YellowDark)
             drawIllustrated3DPawn(Offset(cx + topW * 0.26f, h * 0.54f), h * 0.42f, 0f, LudoColors.BlueLight, LudoColors.Blue, LudoColors.BlueDark)
             drawIllustrated3DPawn(Offset(cx - botW * 0.24f, h * 0.82f), h * 0.52f, 0f, LudoColors.GreenLight, LudoColors.Green, LudoColors.GreenDark)
             drawIllustrated3DPawn(Offset(cx + botW * 0.24f, h * 0.82f), h * 0.52f, 0f, LudoColors.RedLight, LudoColors.Red, LudoColors.RedDark)
         }
         ModeIllustrationKind.WIFI -> {
-            // Glowing 3D Wi-Fi Radar Signal + Two Connected Pawns
             val signalOrigin = Offset(cx, h * 0.74f)
             listOf(0.62f, 0.44f, 0.26f).forEach { rf ->
                 val rad = h * rf
@@ -1205,7 +1208,6 @@ private fun DrawScope.drawMode3DIllustration(kind: ModeIllustrationKind) {
             drawIllustrated3DPawn(Offset(cx + h * 0.62f, h * 0.90f), h * 0.56f, 8f, LudoColors.GreenLight, LudoColors.Green, LudoColors.GreenDark)
         }
         ModeIllustrationKind.BLUETOOTH -> {
-            // 3D Glowing Bluetooth Shield Emblem + Wireless Rings
             val sc = Offset(cx, h * 0.50f)
             val sr = h * 0.40f
             drawCircle(Color.White.copy(alpha = 0.16f), sr * 1.25f, sc)
@@ -1228,112 +1230,100 @@ private fun DrawScope.drawMode3DIllustration(kind: ModeIllustrationKind) {
     }
 }
 
-// =================================================================== Bottom 3D Docked Navigation Bar (Reference 1 Bottom Bar)
+// =================================================================== Bottom 3D Docked Navigation Bar (4 Unique Non-Overlapping Tabs)
 
-enum class BottomNavTab { STATS, RULES, HOME, QUICK, SETTINGS }
+enum class BottomNavTab { HOME, STATS, RULES, SETTINGS }
 
 @Composable
 fun Royal3DBottomNavBar(
     activeTab: BottomNavTab,
+    homeLabel: String,
     statsLabel: String,
     rulesLabel: String,
-    homeLabel: String,
-    quickLabel: String,
     settingsLabel: String,
     onSelect: (BottomNavTab) -> Unit,
 ) {
-    Box(
+    Row(
         Modifier
             .fillMaxWidth()
-            .height(74.dp),
-        contentAlignment = Alignment.BottomCenter,
-    ) {
-        // Main Beveled Blue Bottom Bar
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .height(60.dp)
-                .shadow(10.dp)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color(0xFF1D63D8), Color(0xFF0F3E99), Color(0xFF082463)),
-                    ),
-                )
-                .border(
-                    width = 1.5.dp,
-                    brush = Brush.verticalGradient(listOf(Color(0xFF7DD3FC), Color(0xFF1E3A8A))),
-                    shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
+            .height(64.dp)
+            .shadow(10.dp)
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xFF1D63D8), Color(0xFF0F3E99), Color(0xFF082463)),
                 ),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            BottomDockSideItem(
-                tab = BottomNavTab.STATS,
-                label = statsLabel,
-                selected = activeTab == BottomNavTab.STATS,
-                onClick = { onSelect(BottomNavTab.STATS) },
             )
-            BottomDockSideItem(
-                tab = BottomNavTab.RULES,
-                label = rulesLabel,
-                selected = activeTab == BottomNavTab.RULES,
-                onClick = { onSelect(BottomNavTab.RULES) },
+            .border(
+                width = 1.5.dp,
+                brush = Brush.verticalGradient(listOf(Color(0xFF7DD3FC), Color(0xFF1E3A8A))),
+                shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
             )
-            Spacer(Modifier.weight(1.15f))
-            BottomDockSideItem(
-                tab = BottomNavTab.QUICK,
-                label = quickLabel,
-                selected = activeTab == BottomNavTab.QUICK,
-                onClick = { onSelect(BottomNavTab.QUICK) },
-            )
-            BottomDockSideItem(
-                tab = BottomNavTab.SETTINGS,
-                label = settingsLabel,
-                selected = activeTab == BottomNavTab.SETTINGS,
-                onClick = { onSelect(BottomNavTab.SETTINGS) },
-            )
-        }
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        BottomDockItem(
+            tab = BottomNavTab.HOME,
+            label = homeLabel,
+            selected = activeTab == BottomNavTab.HOME,
+            onClick = { onSelect(BottomNavTab.HOME) },
+        )
+        BottomDockItem(
+            tab = BottomNavTab.STATS,
+            label = statsLabel,
+            selected = activeTab == BottomNavTab.STATS,
+            onClick = { onSelect(BottomNavTab.STATS) },
+        )
+        BottomDockItem(
+            tab = BottomNavTab.RULES,
+            label = rulesLabel,
+            selected = activeTab == BottomNavTab.RULES,
+            onClick = { onSelect(BottomNavTab.RULES) },
+        )
+        BottomDockItem(
+            tab = BottomNavTab.SETTINGS,
+            label = settingsLabel,
+            selected = activeTab == BottomNavTab.SETTINGS,
+            onClick = { onSelect(BottomNavTab.SETTINGS) },
+        )
+    }
+}
 
-        // Elevated Center 3D Home Tab (matching Reference 1 raised cyan Home tab with 3D red-roof house!)
-        val centerShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 14.dp, bottomEnd = 14.dp)
-        Box(
-            Modifier
-                .width(80.dp)
-                .height(70.dp)
-                .align(Alignment.TopCenter)
-                .shadow(8.dp, centerShape)
-                .clip(centerShape)
-                .background(
-                    Brush.verticalGradient(
-                        if (activeTab == BottomNavTab.HOME) {
-                            listOf(Color(0xFF38BDF8), Color(0xFF0284C7), Color(0xFF0369A1))
-                        } else {
-                            listOf(Color(0xFF2563EB), Color(0xFF1D4ED8), Color(0xFF1E3A8A))
-                        },
-                    ),
-                )
-                .border(2.dp, Color(0xFFBAE6FD), centerShape)
-                .clickable { onSelect(BottomNavTab.HOME) },
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Canvas(Modifier.size(34.dp)) {
-                    val w = size.width
-                    val h = size.height
-                    // House walls
-                    drawRoundRect(
-                        color = Color(0xFFE0F2FE),
-                        topLeft = Offset(w * 0.22f, h * 0.44f),
-                        size = Size(w * 0.56f, h * 0.46f),
-                        cornerRadius = CornerRadius(4f),
-                    )
-                    // Door
-                    drawRoundRect(
-                        color = Color(0xFFB45309),
-                        topLeft = Offset(w * 0.42f, h * 0.60f),
-                        size = Size(w * 0.16f, h * 0.30f),
-                        cornerRadius = CornerRadius(3f),
-                    )
-                    // 3D Red Roof
+@Composable
+private fun RowScope.BottomDockItem(
+    tab: BottomNavTab,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val itemShape = RoundedCornerShape(14.dp)
+    Column(
+        Modifier
+            .weight(1f)
+            .fillMaxHeight()
+            .clip(itemShape)
+            .background(
+                if (selected) {
+                    Brush.verticalGradient(listOf(Color(0xFF38BDF8), Color(0xFF0284C7), Color(0xFF0369A1)))
+                } else {
+                    Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
+                },
+            )
+            .then(
+                if (selected) Modifier.border(1.5.dp, Color(0xFFBAE6FD), itemShape) else Modifier,
+            )
+            .clickable(onClick = onClick)
+            .padding(vertical = 3.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Canvas(Modifier.size(28.dp)) {
+            val w = size.width
+            val h = size.height
+            when (tab) {
+                BottomNavTab.HOME -> {
+                    drawRoundRect(Color(0xFFE0F2FE), Offset(w * 0.22f, h * 0.44f), Size(w * 0.56f, h * 0.46f), CornerRadius(4f))
+                    drawRoundRect(Color(0xFFB45309), Offset(w * 0.42f, h * 0.60f), Size(w * 0.16f, h * 0.30f), CornerRadius(3f))
                     val roof = Path().apply {
                         moveTo(w * 0.50f, h * 0.10f)
                         lineTo(w * 0.92f, h * 0.48f)
@@ -1343,47 +1333,13 @@ fun Royal3DBottomNavBar(
                     drawPath(roof, Brush.verticalGradient(listOf(Color(0xFFFF5252), Color(0xFFD32F2F))))
                     drawPath(roof, Color.White, style = Stroke(2f, join = StrokeJoin.Round))
                 }
-                OutlinedGameText(
-                    text = homeLabel,
-                    fontSize = 11.sp,
-                    outlineWidthPx = 3.5f,
-                    maxLines = 1,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun RowScope.BottomDockSideItem(
-    tab: BottomNavTab,
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    Column(
-        Modifier
-            .weight(1f)
-            .fillMaxHeight()
-            .background(if (selected) Color.White.copy(alpha = 0.14f) else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Canvas(Modifier.size(28.dp)) {
-            val w = size.width
-            val h = size.height
-            when (tab) {
                 BottomNavTab.STATS -> {
-                    // 1-2-3 Podium with Crown (matching Reference 1 bottom-left icon)
                     drawRoundRect(Color(0xFF4ADE80), Offset(w * 0.08f, h * 0.54f), Size(w * 0.26f, h * 0.38f), CornerRadius(3f))
                     drawRoundRect(Color(0xFFFACC15), Offset(w * 0.37f, h * 0.34f), Size(w * 0.26f, h * 0.58f), CornerRadius(3f))
                     drawRoundRect(Color(0xFFFB923C), Offset(w * 0.66f, h * 0.62f), Size(w * 0.26f, h * 0.30f), CornerRadius(3f))
                     drawCircle(Color(0xFFFFF59D), w * 0.10f, Offset(w * 0.50f, h * 0.20f))
                 }
                 BottomNavTab.RULES -> {
-                    // Golden Ribbon Medal (matching Reference 1 2nd bottom icon)
                     val ribL = Path().apply {
                         moveTo(w * 0.42f, h * 0.54f); lineTo(w * 0.26f, h * 0.92f); lineTo(w * 0.46f, h * 0.84f); close()
                     }
@@ -1395,20 +1351,7 @@ private fun RowScope.BottomDockSideItem(
                     drawCircle(Color(0xFFF59E0B), w * 0.30f, Offset(w * 0.50f, h * 0.38f))
                     drawCircle(Color(0xFFFFF59D), w * 0.18f, Offset(w * 0.50f, h * 0.38f))
                 }
-                BottomNavTab.QUICK -> {
-                    // Pair of White 3D Dice (matching Reference 1 4th bottom icon)
-                    rotate(-14f, Offset(w * 0.34f, h * 0.52f)) {
-                        drawRoundRect(Color.White, Offset(w * 0.10f, h * 0.28f), Size(w * 0.46f, h * 0.46f), CornerRadius(5f))
-                        drawCircle(Color(0xFF0F172A), w * 0.05f, Offset(w * 0.24f, h * 0.42f))
-                        drawCircle(Color(0xFF0F172A), w * 0.05f, Offset(w * 0.42f, h * 0.60f))
-                    }
-                    rotate(12f, Offset(w * 0.68f, h * 0.54f)) {
-                        drawRoundRect(Color(0xFFE2E8F0), Offset(w * 0.46f, h * 0.32f), Size(w * 0.46f, h * 0.46f), CornerRadius(5f))
-                        drawCircle(LudoColors.Red, w * 0.055f, Offset(w * 0.69f, h * 0.55f))
-                    }
-                }
                 BottomNavTab.SETTINGS -> {
-                    // 3D Striped Awning Pavilion / Theme Customize Icon (matching Reference 1 5th bottom icon)
                     drawRoundRect(Color(0xFFFEF3C7), Offset(w * 0.18f, h * 0.44f), Size(w * 0.64f, h * 0.46f), CornerRadius(4f))
                     drawRoundRect(Color(0xFF0284C7), Offset(w * 0.38f, h * 0.58f), Size(w * 0.24f, h * 0.32f), CornerRadius(3f))
                     for (stripe in 0..3) {
@@ -1420,13 +1363,12 @@ private fun RowScope.BottomDockSideItem(
                         )
                     }
                 }
-                BottomNavTab.HOME -> {}
             }
         }
         Spacer(Modifier.height(2.dp))
         OutlinedGameText(
             text = label,
-            fontSize = 10.sp,
+            fontSize = 10.5.sp,
             fillColor = if (selected) Color(0xFFFFF59D) else Color.White,
             outlineWidthPx = 3f,
             maxLines = 1,

@@ -259,4 +259,22 @@
     <string name="hud_wins_label">WINS</string>
     <string name="hud_xp_label">XP</string>
     <string name="resume_play_btn">Play</string>
+
+    <!-- Phase 2.2: Distinct Modes & Per-Court Dice Controls -->
+    <string name="vs_computer_lobby_title">Play vs Computer</string>
+    <string name="pass_play_lobby_title">Pass &amp; Play (Same Phone)</string>
+    <string name="team_2v2_lobby_title">Team Ludo (2v2)</string>
+    <string name="player_count_label">Select Number of Players</string>
+    <string name="players_2">2 Players</string>
+    <string name="players_3">3 Players</string>
+    <string name="players_4">4 Players</string>
+    <string name="vs_ai_team_2v2">2v2 (AI Team)</string>
+    <string name="tap_seat_human_only_hint">Tap a seat to toggle human player or tap ⇅ to swap courts</string>
+    <string name="tap_seat_ai_only_hint">Tap an opponent seat to toggle Computer (AI) or tap ⇅ to swap courts</string>
+    <string name="tap_seat_swap_only_hint">Tap ⇅ to swap player courts and team partnerships</string>
+    <string name="court_tap_roll">Roll Dice! 🎲</string>
+    <string name="court_pick_token">Move Token!</string>
+    <string name="court_pick_partner">Move Team Token!</string>
+    <string name="court_ai_turn">Rolling…</string>
+    <string name="court_waiting">Waiting</string>
 </resources>

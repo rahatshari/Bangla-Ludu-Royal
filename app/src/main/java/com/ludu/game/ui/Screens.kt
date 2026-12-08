@@ -61,16 +61,17 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -112,7 +113,6 @@ fun ScreenScaffold(
     content: @Composable () -> Unit,
 ) {
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-        // Gold-Trimmed 3D Royal Header Ribbon
         Surface(
             color = Color.Transparent,
             modifier = Modifier
@@ -168,10 +168,9 @@ fun ScreenScaffold(
         if (bottomNavTab != null && onBottomNav != null) {
             Royal3DBottomNavBar(
                 activeTab = bottomNavTab,
+                homeLabel = stringResource(R.string.nav_home),
                 statsLabel = stringResource(R.string.nav_stats),
                 rulesLabel = stringResource(R.string.nav_rules),
-                homeLabel = stringResource(R.string.nav_home),
-                quickLabel = stringResource(R.string.nav_quick),
                 settingsLabel = stringResource(R.string.nav_settings),
                 onSelect = onBottomNav,
             )
@@ -275,7 +274,6 @@ private fun ColorDot(color: Color, size: Int = 20) {
     )
 }
 
-/** Compact dual-color 3D badge illustrating Team 2v2 corner partnership (`RED ↔ YELLOW` or `GREEN ↔ BLUE`). */
 @Composable
 private fun TeamLinkBadge(color: PlayerColor, label: String, highlighted: Boolean) {
     val palette = LocalBoardPalette.current
@@ -309,17 +307,16 @@ private fun TeamLinkBadge(color: PlayerColor, label: String, highlighted: Boolea
 
 private fun handleBottomNav(tab: BottomNavTab, vm: GameViewModel) {
     when (tab) {
+        BottomNavTab.HOME -> vm.goHome()
         BottomNavTab.STATS -> vm.openStats()
         BottomNavTab.RULES -> vm.openRules()
-        BottomNavTab.HOME -> vm.goHome()
-        BottomNavTab.QUICK -> vm.startQuickRush()
         BottomNavTab.SETTINGS -> vm.openSettings()
     }
 }
 
-// =================================================================== Home Screen (Reference 1 Premium 3D Layout)
+// =================================================================== Home Screen (Phase 2.2: Zero Duplicates, 5 Distinct Modes)
 
-private enum class HomeModalKind { NONE, FRIENDS, WIFI, BLUETOOTH }
+private enum class MultiplayerModalKind { NONE, WIFI, BLUETOOTH }
 
 @Composable
 fun HomeScreen(
@@ -331,10 +328,10 @@ fun HomeScreen(
 ) {
     val stats = vm.stats
     val bengaliDigits = isBanglaLocale()
-    var activeModal by rememberSaveable { mutableStateOf(HomeModalKind.NONE) }
+    var activeModal by rememberSaveable { mutableStateOf(MultiplayerModalKind.NONE) }
 
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-        // 1. Top 3D Player Profile, Level Star, XP Progress & Wins/XP Pills
+        // 1. Read-Only 3D Player Status HUD (No duplicate navigation!)
         Royal3DTopHud(
             playerName = vm.playerName,
             playerAvatar = vm.playerAvatar,
@@ -343,10 +340,9 @@ fun HomeScreen(
             wins = stats.wins,
             totalXp = stats.xp,
             bengaliDigits = bengaliDigits,
-            onProfileClick = vm::openStats,
         )
 
-        // 2. Scrollable 3D Center Arena & 6 Glossy Mode Cards
+        // 2. Clean 3D Brand Logo + 5 Distinct Non-Overlapping Game Mode Cards
         Column(
             Modifier
                 .weight(1f)
@@ -357,56 +353,10 @@ fun HomeScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // Center Hero Row: Left Floating 3D Quick Buttons + Bangla Ludu Royal 3D Logo + Right Floating 3D Quick Buttons
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(top = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Glossy3DSquareIconButton(
-                        kind = QuickIconKind.SETTINGS,
-                        contentDescription = stringResource(R.string.settings),
-                        onClick = vm::openSettings,
-                    )
-                    Glossy3DSquareIconButton(
-                        kind = QuickIconKind.STATS,
-                        contentDescription = stringResource(R.string.stats_title),
-                        onClick = vm::openStats,
-                    )
-                    Glossy3DSquareIconButton(
-                        kind = QuickIconKind.RULES,
-                        contentDescription = stringResource(R.string.rules),
-                        onClick = vm::openRules,
-                    )
-                }
-
-                BanglaLuduRoyal3DLogo(
-                    topRibbonText = stringResource(R.string.brand_title_top),
-                    mainLogoText = stringResource(R.string.brand_title_main),
-                    modifier = Modifier.weight(1f),
-                )
-
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Glossy3DSquareIconButton(
-                        kind = QuickIconKind.THEME_WHEEL,
-                        contentDescription = stringResource(R.string.board_skin_label),
-                        onClick = vm::cycleBoardSkin,
-                    )
-                    Glossy3DSquareIconButton(
-                        kind = if (vm.soundEnabled) QuickIconKind.SOUND_ON else QuickIconKind.SOUND_OFF,
-                        contentDescription = stringResource(R.string.sound_effects),
-                        onClick = vm::toggleSoundQuick,
-                    )
-                    Glossy3DSquareIconButton(
-                        kind = QuickIconKind.PLAYERS,
-                        contentDescription = stringResource(R.string.mode_card_friends),
-                        onClick = { activeModal = HomeModalKind.FRIENDS },
-                    )
-                }
-            }
+            BanglaLuduRoyal3DLogo(
+                topRibbonText = stringResource(R.string.brand_title_top),
+                mainLogoText = stringResource(R.string.brand_title_main),
+            )
 
             // Active Recovery / Reconnect / Saved Local Match 3D Banners
             if (vm.recoverableHostSession != null) {
@@ -419,8 +369,7 @@ fun HomeScreen(
                 SavedLocalMatch3DBanner(vm = vm)
             }
 
-            // 6 Glossy 3D Cushion Game Mode Cards (2x3 Grid matching Reference 1!)
-            // Row 1: Play vs Computer | Play with Friends
+            // Row 1: Play vs Computer (ONLY AI mode) | Pass & Play (ONLY human players on same phone)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Glossy3DModeCard(
                     title = stringResource(R.string.mode_card_computer),
@@ -434,21 +383,6 @@ fun HomeScreen(
                     modifier = Modifier.weight(1f),
                 )
                 Glossy3DModeCard(
-                    title = stringResource(R.string.mode_card_friends),
-                    kind = ModeIllustrationKind.FRIENDS,
-                    topColor = Color(0xFFF472B6),
-                    bottomColor = Color(0xFFDB2777),
-                    lipColor = Color(0xFF831843),
-                    borderColor = Color(0xFFFBCFE8),
-                    textOutlineColor = Color(0xFF500724),
-                    onClick = { activeModal = HomeModalKind.FRIENDS },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-
-            // Row 2: Pass & Play | Team Ludo (2v2)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Glossy3DModeCard(
                     title = stringResource(R.string.mode_card_pass_play),
                     kind = ModeIllustrationKind.PASS_PLAY,
                     topColor = Color(0xFF38BDF8),
@@ -459,19 +393,23 @@ fun HomeScreen(
                     onClick = vm::startPassAndPlay,
                     modifier = Modifier.weight(1f),
                 )
-                Glossy3DModeCard(
-                    title = stringResource(R.string.mode_card_team_2v2),
-                    kind = ModeIllustrationKind.TEAM_2V2,
-                    topColor = Color(0xFF4ADE80),
-                    bottomColor = Color(0xFF16A34A),
-                    lipColor = Color(0xFF14532D),
-                    borderColor = Color(0xFFBBF7D0),
-                    textOutlineColor = Color(0xFF052E16),
-                    badgeText = "2v2".toLocalizedDigits(bengaliDigits),
-                    onClick = vm::startBanglaTeam,
-                    modifier = Modifier.weight(1f),
-                )
             }
+
+            // Row 2: Featured Wide 3D Hero Card — Team Ludo (2v2 Partnership, 4 Players)
+            Glossy3DModeCard(
+                title = stringResource(R.string.mode_card_team_2v2),
+                subtitleText = "${stringResource(R.string.team_a)}  •  ${stringResource(R.string.team_b)}",
+                kind = ModeIllustrationKind.TEAM_2V2,
+                topColor = Color(0xFF4ADE80),
+                bottomColor = Color(0xFF16A34A),
+                lipColor = Color(0xFF14532D),
+                borderColor = Color(0xFFBBF7D0),
+                textOutlineColor = Color(0xFF052E16),
+                badgeText = "2v2".toLocalizedDigits(bengaliDigits),
+                horizontalLayout = true,
+                onClick = vm::startBanglaTeam,
+                modifier = Modifier.fillMaxWidth(),
+            )
 
             // Row 3: Wi-Fi / Hotspot Multiplayer | Bluetooth Multiplayer
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -483,7 +421,7 @@ fun HomeScreen(
                     lipColor = Color(0xFF9A3412),
                     borderColor = Color(0xFFFED7AA),
                     textOutlineColor = Color(0xFF431407),
-                    onClick = { activeModal = HomeModalKind.WIFI },
+                    onClick = { activeModal = MultiplayerModalKind.WIFI },
                     modifier = Modifier.weight(1f),
                 )
                 Glossy3DModeCard(
@@ -494,7 +432,7 @@ fun HomeScreen(
                     lipColor = Color(0xFF4C1D95),
                     borderColor = Color(0xFFDDD6FE),
                     textOutlineColor = Color(0xFF2E1065),
-                    onClick = { activeModal = HomeModalKind.BLUETOOTH },
+                    onClick = { activeModal = MultiplayerModalKind.BLUETOOTH },
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -502,44 +440,35 @@ fun HomeScreen(
             Spacer(Modifier.height(4.dp))
         }
 
-        // 3. Docked 3D Bottom Navigation Bar (Reference 1 Bottom Bar)
+        // 3. Docked 3D Bottom Navigation Bar (4 Unique Non-Duplicated Tabs: Home, Records, Rules, Settings)
         Royal3DBottomNavBar(
             activeTab = BottomNavTab.HOME,
+            homeLabel = stringResource(R.string.nav_home),
             statsLabel = stringResource(R.string.nav_stats),
             rulesLabel = stringResource(R.string.nav_rules),
-            homeLabel = stringResource(R.string.nav_home),
-            quickLabel = stringResource(R.string.nav_quick),
             settingsLabel = stringResource(R.string.nav_settings),
             onSelect = { tab -> handleBottomNav(tab, vm) },
         )
     }
 
-    // 3D Mode Selection Sub-Modals
     when (activeModal) {
-        HomeModalKind.WIFI -> MultiplayerHub3DDialog(
+        MultiplayerModalKind.WIFI -> MultiplayerHub3DDialog(
             title = stringResource(R.string.mp_hub_wifi_title),
             subtitle = stringResource(R.string.join_wifi_help),
             isWifi = true,
-            onHost = { activeModal = HomeModalKind.NONE; onHostWifi() },
-            onJoin = { activeModal = HomeModalKind.NONE; onJoinWifi() },
-            onDismiss = { activeModal = HomeModalKind.NONE },
+            onHost = { activeModal = MultiplayerModalKind.NONE; onHostWifi() },
+            onJoin = { activeModal = MultiplayerModalKind.NONE; onJoinWifi() },
+            onDismiss = { activeModal = MultiplayerModalKind.NONE },
         )
-        HomeModalKind.BLUETOOTH -> MultiplayerHub3DDialog(
+        MultiplayerModalKind.BLUETOOTH -> MultiplayerHub3DDialog(
             title = stringResource(R.string.mp_hub_bt_title),
             subtitle = stringResource(R.string.bt_help),
             isWifi = false,
-            onHost = { activeModal = HomeModalKind.NONE; onHostBt() },
-            onJoin = { activeModal = HomeModalKind.NONE; onJoinBt() },
-            onDismiss = { activeModal = HomeModalKind.NONE },
+            onHost = { activeModal = MultiplayerModalKind.NONE; onHostBt() },
+            onJoin = { activeModal = MultiplayerModalKind.NONE; onJoinBt() },
+            onDismiss = { activeModal = MultiplayerModalKind.NONE },
         )
-        HomeModalKind.FRIENDS -> FriendsHub3DDialog(
-            onTeam2v2 = { activeModal = HomeModalKind.NONE; vm.startBanglaTeam() },
-            onPassPlay = { activeModal = HomeModalKind.NONE; vm.startPassAndPlay() },
-            onWifi = { activeModal = HomeModalKind.WIFI },
-            onBluetooth = { activeModal = HomeModalKind.BLUETOOTH },
-            onDismiss = { activeModal = HomeModalKind.NONE },
-        )
-        HomeModalKind.NONE -> {}
+        MultiplayerModalKind.NONE -> {}
     }
 }
 
@@ -622,79 +551,6 @@ private fun MultiplayerHub3DDialog(
                     )
                 },
             )
-        }
-    }
-}
-
-@Composable
-private fun FriendsHub3DDialog(
-    onTeam2v2: () -> Unit,
-    onPassPlay: () -> Unit,
-    onWifi: () -> Unit,
-    onBluetooth: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    Dialog(onDismissRequest = onDismiss) {
-        Royal3DPanel(
-            modifier = Modifier.fillMaxWidth(),
-            cornerRadius = 24.dp,
-            contentPadding = PaddingValues(18.dp),
-        ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedGameText(
-                    text = stringResource(R.string.mp_hub_friends_title),
-                    fontSize = 17.sp,
-                    fillColor = Color(0xFFFFF59D),
-                    textAlign = TextAlign.Start,
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Filled.Close, stringResource(R.string.cancel), tint = Color.White)
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Glossy3DButton(
-                    text = stringResource(R.string.mode_card_wifi),
-                    onClick = onWifi,
-                    modifier = Modifier.fillMaxWidth(),
-                    topColor = Color(0xFFFB923C),
-                    bottomColor = Color(0xFFEA580C),
-                    lipColor = Color(0xFF9A3412),
-                    borderColor = Color(0xFFFED7AA),
-                    textOutlineColor = Color(0xFF431407),
-                )
-                Glossy3DButton(
-                    text = stringResource(R.string.mode_card_bluetooth),
-                    onClick = onBluetooth,
-                    modifier = Modifier.fillMaxWidth(),
-                    topColor = Color(0xFFA78BFA),
-                    bottomColor = Color(0xFF7C3AED),
-                    lipColor = Color(0xFF4C1D95),
-                    borderColor = Color(0xFFDDD6FE),
-                    textOutlineColor = Color(0xFF2E1065),
-                )
-                Glossy3DButton(
-                    text = stringResource(R.string.mode_card_team_2v2),
-                    onClick = onTeam2v2,
-                    modifier = Modifier.fillMaxWidth(),
-                    topColor = Color(0xFF4ADE80),
-                    bottomColor = Color(0xFF16A34A),
-                    lipColor = Color(0xFF14532D),
-                    borderColor = Color(0xFFBBF7D0),
-                    textOutlineColor = Color(0xFF052E16),
-                )
-                Glossy3DButton(
-                    text = stringResource(R.string.mode_card_pass_play),
-                    onClick = onPassPlay,
-                    modifier = Modifier.fillMaxWidth(),
-                    topColor = Color(0xFF38BDF8),
-                    bottomColor = Color(0xFF0284C7),
-                    lipColor = Color(0xFF075985),
-                    borderColor = Color(0xFFBAE6FD),
-                    textOutlineColor = Color(0xFF082F49),
-                )
-            }
         }
     }
 }
@@ -893,16 +749,21 @@ private fun ConnectedPlayerListSection(
     }
 }
 
-// =================================================================== 3D Player Selection & Multiplayer Lobby Screen
+// =================================================================== Mode-Specific 3D Lobby Screen (Phase 2.2: Strict Separation!)
 
 @Composable
 fun LobbyScreen(vm: GameViewModel, onBackRequest: () -> Unit = vm::goHome) {
     val bengaliDigits = isBanglaLocale()
-    val title = when (vm.mode) {
-        Mode.LOCAL -> stringResource(R.string.lobby_local)
-        Mode.HOST -> stringResource(R.string.lobby_host)
-        Mode.CLIENT -> stringResource(R.string.lobby_client)
+    val title = when {
+        vm.mode == Mode.HOST -> stringResource(R.string.lobby_host)
+        vm.mode == Mode.CLIENT -> stringResource(R.string.lobby_client)
+        vm.lobbyFlavor == LobbyFlavor.VS_COMPUTER -> stringResource(R.string.vs_computer_lobby_title)
+        vm.lobbyFlavor == LobbyFlavor.TEAM_2V2 -> stringResource(R.string.team_2v2_lobby_title)
+        else -> stringResource(R.string.pass_play_lobby_title)
     }
+
+    val activeCount = vm.seats.count { it.type != SeatType.EMPTY }
+
     ScreenScaffold(title, onBack = onBackRequest) {
         Column(
             Modifier
@@ -911,6 +772,7 @@ fun LobbyScreen(vm: GameViewModel, onBackRequest: () -> Unit = vm::goHome) {
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // 1. Multiplayer Host Room Info (ONLY in Wi-Fi / Bluetooth Host mode)
             if (vm.mode == Mode.HOST) {
                 Royal3DPanel(
                     modifier = Modifier.fillMaxWidth(),
@@ -931,7 +793,6 @@ fun LobbyScreen(vm: GameViewModel, onBackRequest: () -> Unit = vm::goHome) {
                             )
                         }
                         if (vm.transportKind == TransportKind.WIFI && vm.roomPin.isNotEmpty()) {
-                            // 3D Golden Vault PIN Plaque
                             Row(
                                 Modifier
                                     .fillMaxWidth()
@@ -995,105 +856,180 @@ fun LobbyScreen(vm: GameViewModel, onBackRequest: () -> Unit = vm::goHome) {
                 }
             }
 
-            if (vm.mode != Mode.CLIENT) {
-                OutlinedGameText(
-                    text = stringResource(R.string.preset_label),
-                    fontSize = 13.5.sp,
-                    fillColor = Color(0xFFBAE6FD),
-                    textAlign = TextAlign.Start,
-                )
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    val presets = listOf(
-                        RulePreset.BANGLA_TEAM to R.string.preset_bangla_team,
-                        RulePreset.QUICK_RUSH to R.string.preset_quick,
-                        RulePreset.CLASSIC_SOLO to R.string.preset_classic,
-                        RulePreset.HARDCORE_REGIONAL to R.string.preset_hardcore,
-                    )
-                    presets.forEach { (preset, labelRes) ->
-                        Royal3DChip(
-                            label = stringResource(labelRes),
-                            selected = vm.rules == preset.toRuleSet(),
-                            onClick = { vm.applyPreset(preset) },
+            // 2. Mode-Specific Quick Player Count / Partnership Controls
+            when {
+                vm.mode == Mode.LOCAL && vm.lobbyFlavor == LobbyFlavor.VS_COMPUTER -> {
+                    Royal3DPanel(modifier = Modifier.fillMaxWidth()) {
+                        OutlinedGameText(
+                            text = stringResource(R.string.player_count_label),
+                            fontSize = 13.5.sp,
+                            fillColor = Color(0xFFFFF59D),
+                            textAlign = TextAlign.Start,
                         )
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Royal3DChip(
+                                label = stringResource(R.string.players_2),
+                                selected = !vm.rules.teamPlay && activeCount == 2,
+                                onClick = { vm.configureVsComputer(playerCount = 2, teamMode = false) },
+                            )
+                            Royal3DChip(
+                                label = stringResource(R.string.players_3),
+                                selected = !vm.rules.teamPlay && activeCount == 3,
+                                onClick = { vm.configureVsComputer(playerCount = 3, teamMode = false) },
+                            )
+                            Royal3DChip(
+                                label = stringResource(R.string.players_4),
+                                selected = !vm.rules.teamPlay && activeCount == 4,
+                                onClick = { vm.configureVsComputer(playerCount = 4, teamMode = false) },
+                            )
+                            Royal3DChip(
+                                label = stringResource(R.string.vs_ai_team_2v2),
+                                selected = vm.rules.teamPlay,
+                                onClick = { vm.configureVsComputer(playerCount = 4, teamMode = true) },
+                            )
+                        }
                     }
                 }
-            }
 
-            // Team 2v2 Partnership 3D Panel
-            Royal3DPanel(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        stringResource(R.string.rule_team_play),
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 8.dp),
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.5.sp,
-                        color = Color.White,
-                    )
-                    Switch(
-                        checked = vm.rules.teamPlay,
-                        enabled = vm.mode != Mode.CLIENT,
-                        onCheckedChange = { vm.updateRules(vm.rules.copy(teamPlay = it)) },
-                        colors = royalSwitchColors(),
-                    )
+                vm.mode == Mode.LOCAL && vm.lobbyFlavor == LobbyFlavor.PASS_AND_PLAY -> {
+                    Royal3DPanel(modifier = Modifier.fillMaxWidth()) {
+                        OutlinedGameText(
+                            text = stringResource(R.string.player_count_label),
+                            fontSize = 13.5.sp,
+                            fillColor = Color(0xFFFFF59D),
+                            textAlign = TextAlign.Start,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Royal3DChip(
+                                label = stringResource(R.string.players_2),
+                                selected = activeCount == 2,
+                                onClick = { vm.configurePassAndPlay(humanCount = 2) },
+                            )
+                            Royal3DChip(
+                                label = stringResource(R.string.players_3),
+                                selected = activeCount == 3,
+                                onClick = { vm.configurePassAndPlay(humanCount = 3) },
+                            )
+                            Royal3DChip(
+                                label = stringResource(R.string.players_4),
+                                selected = activeCount == 4,
+                                onClick = { vm.configurePassAndPlay(humanCount = 4) },
+                            )
+                        }
+                    }
                 }
-                if (vm.rules.teamPlay) {
-                    Spacer(Modifier.height(6.dp))
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+
+                vm.mode == Mode.LOCAL && vm.lobbyFlavor == LobbyFlavor.TEAM_2V2 -> {
+                    Royal3DPanel(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                     ) {
-                        TeamLinkBadge(PlayerColor.RED, stringResource(R.string.team_a), highlighted = true)
-                        TeamLinkBadge(PlayerColor.GREEN, stringResource(R.string.team_b), highlighted = true)
+                        OutlinedGameText(
+                            text = stringResource(R.string.rule_team_play),
+                            fontSize = 13.5.sp,
+                            fillColor = Color(0xFFFFF59D),
+                            textAlign = TextAlign.Start,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            TeamLinkBadge(PlayerColor.RED, stringResource(R.string.team_a), highlighted = true)
+                            TeamLinkBadge(PlayerColor.GREEN, stringResource(R.string.team_b), highlighted = true)
+                        }
+                    }
+                }
+
+                vm.mode != Mode.LOCAL -> {
+                    // Multiplayer (Wi-Fi / Bluetooth): Team Play toggle for 4 human devices
+                    Royal3DPanel(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                stringResource(R.string.rule_team_play),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 8.dp),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.5.sp,
+                                color = Color.White,
+                            )
+                            Switch(
+                                checked = vm.rules.teamPlay,
+                                enabled = vm.mode != Mode.CLIENT,
+                                onCheckedChange = { vm.updateRules(vm.rules.copy(teamPlay = it)) },
+                                colors = royalSwitchColors(),
+                            )
+                        }
+                        if (vm.rules.teamPlay) {
+                            Spacer(Modifier.height(6.dp))
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                TeamLinkBadge(PlayerColor.RED, stringResource(R.string.team_a), highlighted = true)
+                                TeamLinkBadge(PlayerColor.GREEN, stringResource(R.string.team_b), highlighted = true)
+                            }
+                        }
                     }
                 }
             }
 
+            // 3. Clear Mode-Accurate Hint
             if (vm.mode != Mode.CLIENT) {
+                val hintRes = when {
+                    vm.swapSelection != null -> R.string.swap_seat_hint
+                    vm.lobbyFlavor == LobbyFlavor.VS_COMPUTER -> R.string.tap_seat_ai_only_hint
+                    vm.lobbyFlavor == LobbyFlavor.PASS_AND_PLAY -> R.string.tap_seat_human_only_hint
+                    else -> R.string.tap_seat_swap_only_hint
+                }
                 Text(
-                    stringResource(if (vm.swapSelection != null) R.string.swap_seat_hint else R.string.tap_seat_hint),
+                    stringResource(hintRes),
                     color = if (vm.swapSelection != null) LudoColors.GoldLight else Color(0xFFBAE6FD),
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 12.5.sp,
                 )
             }
 
+            // 4. 4 Court Seats (Red, Green, Yellow, Blue)
             vm.seats.forEachIndexed { i, seat ->
+                val seatClickable = vm.mode != Mode.CLIENT && when (vm.lobbyFlavor) {
+                    LobbyFlavor.VS_COMPUTER -> vm.swapSelection != null || !seat.isProfile
+                    LobbyFlavor.PASS_AND_PLAY -> true
+                    LobbyFlavor.TEAM_2V2 -> true
+                    LobbyFlavor.MULTIPLAYER -> vm.swapSelection != null
+                }
                 SeatRow3D(
                     seat = seat,
                     teamPlay = vm.rules.teamPlay,
-                    mine = vm.mode == Mode.CLIENT && seat.type == SeatType.REMOTE && seat.owner == vm.myClientId,
+                    mine = (vm.mode == Mode.CLIENT && seat.type == SeatType.REMOTE && seat.owner == vm.myClientId) ||
+                        (vm.mode != Mode.CLIENT && seat.isProfile && seat.type == SeatType.LOCAL),
                     swapSelected = vm.swapSelection == i,
                     canEdit = vm.mode != Mode.CLIENT,
                     canKick = vm.mode == Mode.HOST && seat.type == SeatType.REMOTE && seat.owner.isNotEmpty(),
-                    clickable = vm.mode != Mode.CLIENT && (vm.swapSelection != null || seat.type != SeatType.REMOTE),
+                    clickable = seatClickable,
                     onClick = { vm.cycleSeat(i) },
                     onSwap = { vm.onSwapSeatClicked(i) },
                     onKick = { vm.kickPlayer(seat.owner) },
                 )
             }
 
-            Glossy3DButton(
-                text = stringResource(R.string.rules),
-                onClick = vm::openRules,
-                modifier = Modifier.fillMaxWidth(),
-                topColor = Color(0xFF38BDF8),
-                bottomColor = Color(0xFF0284C7),
-                lipColor = Color(0xFF075985),
-                borderColor = Color(0xFFBAE6FD),
-                textOutlineColor = Color(0xFF082F49),
-                height = 46.dp,
-            )
+            Spacer(Modifier.height(4.dp))
 
+            // 5. Single Primary Action Button (Zero duplicate Rules button in Lobby!)
             if (vm.mode == Mode.CLIENT) {
                 Royal3DPanel(modifier = Modifier.fillMaxWidth()) {
                     Row(
@@ -1168,7 +1104,6 @@ private fun SeatRow3D(
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // 3D Pawn Color Avatar Medallion
         Box(
             Modifier
                 .size(46.dp)
@@ -1284,7 +1219,6 @@ private fun WifiJoin3D(vm: GameViewModel) {
         Text(stringResource(R.string.join_wifi_help), color = Color(0xFFBAE6FD), fontSize = 13.sp, lineHeight = 18.sp)
         Spacer(Modifier.height(10.dp))
 
-        // 4 Visual 3D Golden PIN Slots
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
@@ -1534,7 +1468,7 @@ private fun BtJoin3D(vm: GameViewModel, onScan: () -> Unit) {
     }
 }
 
-// =================================================================== Premium 3D 4-Corner Game Arena (Reference 2 Style)
+// =================================================================== Phase 2.2 Per-Court 3D Dice Game Arena (Zero Bottom Shared Dice Bar!)
 
 @Composable
 fun GameScreen(vm: GameViewModel, onLeaveRequest: () -> Unit) {
@@ -1545,18 +1479,44 @@ fun GameScreen(vm: GameViewModel, onLeaveRequest: () -> Unit) {
     var showHostPlayersDialog by remember { mutableStateOf(false) }
     var showPauseDialog by remember { mutableStateOf(false) }
 
+    // Remember each court's last rolled face so inactive courts display their own resting dice value!
+    val lastDiceRed = remember { mutableIntStateOf(6) }
+    val lastDiceGreen = remember { mutableIntStateOf(6) }
+    val lastDiceYellow = remember { mutableIntStateOf(6) }
+    val lastDiceBlue = remember { mutableIntStateOf(6) }
+
+    LaunchedEffect(state.rollId, state.dice) {
+        if (state.dice in 1..6) {
+            val rollerIdx = if (state.phase == Phase.MOVE) state.current else state.lastEvent.player
+            when (state.players.getOrNull(rollerIdx)?.color) {
+                PlayerColor.RED -> lastDiceRed.intValue = state.dice
+                PlayerColor.GREEN -> lastDiceGreen.intValue = state.dice
+                PlayerColor.YELLOW -> lastDiceYellow.intValue = state.dice
+                PlayerColor.BLUE -> lastDiceBlue.intValue = state.dice
+                null -> {}
+            }
+        }
+    }
+
+    fun courtRestingDice(color: PlayerColor): Int = when (color) {
+        PlayerColor.RED -> lastDiceRed.intValue
+        PlayerColor.GREEN -> lastDiceGreen.intValue
+        PlayerColor.YELLOW -> lastDiceYellow.intValue
+        PlayerColor.BLUE -> lastDiceBlue.intValue
+    }
+
     fun nameOf(i: Int) = seats.getOrNull(i)?.name ?: state.players.getOrNull(i)?.name ?: "?"
 
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            .padding(horizontal = 6.dp, vertical = 4.dp),
+            .padding(horizontal = 6.dp, vertical = 6.dp),
     ) {
         val isLandscapeWide = maxWidth > maxHeight * 1.12f
-        val isCompact = if (isLandscapeWide) maxHeight < 420.dp else (maxHeight < 700.dp || maxWidth < 360.dp)
+        val isCompact = if (isLandscapeWide) maxHeight < 420.dp else (maxHeight < 680.dp || maxWidth < 360.dp)
 
         if (isLandscapeWide) {
-            val boardSide = minOf(maxHeight - 8.dp, (maxWidth - 20.dp) * 0.55f, 650.dp).coerceAtLeast(160.dp)
+            val boardSide = minOf(maxHeight - 8.dp, (maxWidth - 20.dp) * 0.56f, 660.dp).coerceAtLeast(180.dp)
             Row(
                 Modifier.fillMaxSize(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
@@ -1574,41 +1534,76 @@ fun GameScreen(vm: GameViewModel, onLeaveRequest: () -> Unit) {
                         .weight(1f)
                         .widthIn(max = 460.dp)
                         .fillMaxHeight(),
-                    verticalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.SpaceEvenly,
                 ) {
                     GameTopCrestBar3D(
+                        state = state,
                         vm = vm,
                         compact = isCompact,
                         bengaliDigits = bengaliDigits,
+                        nameOf = ::nameOf,
                         onOpenPause = { showPauseDialog = true },
                         onOpenChat = { showChatSheet = true },
                         onOpenHostPlayers = { showHostPlayersDialog = true },
                     )
+                    // Top Courts: RED (Left) & GREEN (Right)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CornerPlayerPod3D(PlayerColor.RED, state, vm, bengaliDigits, compact = isCompact, modifier = Modifier.weight(1f))
-                        CornerPlayerPod3D(PlayerColor.GREEN, state, vm, bengaliDigits, compact = isCompact, modifier = Modifier.weight(1f))
+                        CourtDicePod3D(
+                            courtColor = PlayerColor.RED,
+                            isRightSide = false,
+                            restingDice = courtRestingDice(PlayerColor.RED),
+                            state = state,
+                            vm = vm,
+                            bengaliDigits = bengaliDigits,
+                            compact = isCompact,
+                            modifier = Modifier.weight(1f),
+                        )
+                        CourtDicePod3D(
+                            courtColor = PlayerColor.GREEN,
+                            isRightSide = true,
+                            restingDice = courtRestingDice(PlayerColor.GREEN),
+                            state = state,
+                            vm = vm,
+                            bengaliDigits = bengaliDigits,
+                            compact = isCompact,
+                            modifier = Modifier.weight(1f),
+                        )
                     }
+                    // Bottom Courts: BLUE (Left) & YELLOW (Right)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CornerPlayerPod3D(PlayerColor.BLUE, state, vm, bengaliDigits, compact = isCompact, modifier = Modifier.weight(1f))
-                        CornerPlayerPod3D(PlayerColor.YELLOW, state, vm, bengaliDigits, compact = isCompact, modifier = Modifier.weight(1f))
+                        CourtDicePod3D(
+                            courtColor = PlayerColor.BLUE,
+                            isRightSide = false,
+                            restingDice = courtRestingDice(PlayerColor.BLUE),
+                            state = state,
+                            vm = vm,
+                            bengaliDigits = bengaliDigits,
+                            compact = isCompact,
+                            modifier = Modifier.weight(1f),
+                        )
+                        CourtDicePod3D(
+                            courtColor = PlayerColor.YELLOW,
+                            isRightSide = true,
+                            restingDice = courtRestingDice(PlayerColor.YELLOW),
+                            state = state,
+                            vm = vm,
+                            bengaliDigits = bengaliDigits,
+                            compact = isCompact,
+                            modifier = Modifier.weight(1f),
+                        )
                     }
-                    GameControlDock3D(
-                        state = state,
-                        seats = seats,
-                        vm = vm,
-                        bengaliDigits = bengaliDigits,
-                        compact = isCompact,
-                        nameOf = ::nameOf,
-                    )
                 }
             }
         } else {
-            // Portrait Phone / Foldable / Tablet: maximize 3D LudoBoard width while keeping all 4 Gold Player Pods & Control Dock visible
-            val reservedVertical = if (isCompact) 232.dp else 266.dp
+            // Portrait Arena: NO Bottom Common Dice Bar!
+            // Top Court Pods (RED above Top-Left Court, GREEN above Top-Right Court)
+            // Huge Maximized 3D LudoBoard in Center
+            // Bottom Court Pods (BLUE below Bottom-Left Court, YELLOW below Bottom-Right Court)
+            val reservedVertical = if (isCompact) 182.dp else 210.dp
             val boardSide = minOf(
                 maxWidth - 2.dp,
-                (maxHeight - reservedVertical).coerceAtLeast(180.dp),
-                600.dp,
+                (maxHeight - reservedVertical).coerceAtLeast(200.dp),
+                620.dp,
             )
             val arenaWidth = maxOf(boardSide, minOf(maxWidth, 560.dp))
 
@@ -1621,40 +1616,80 @@ fun GameScreen(vm: GameViewModel, onLeaveRequest: () -> Unit) {
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
                 GameTopCrestBar3D(
+                    state = state,
                     vm = vm,
                     compact = isCompact,
                     bengaliDigits = bengaliDigits,
+                    nameOf = ::nameOf,
                     onOpenPause = { showPauseDialog = true },
                     onOpenChat = { showChatSheet = true },
                     onOpenHostPlayers = { showHostPlayersDialog = true },
                 )
 
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CornerPlayerPod3D(PlayerColor.RED, state, vm, bengaliDigits, compact = isCompact, modifier = Modifier.weight(1f))
-                    CornerPlayerPod3D(PlayerColor.GREEN, state, vm, bengaliDigits, compact = isCompact, modifier = Modifier.weight(1f))
+                Column(
+                    Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    // Top Courts Row: RED (Top-Left Court) & GREEN (Top-Right Court)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CourtDicePod3D(
+                            courtColor = PlayerColor.RED,
+                            isRightSide = false,
+                            restingDice = courtRestingDice(PlayerColor.RED),
+                            state = state,
+                            vm = vm,
+                            bengaliDigits = bengaliDigits,
+                            compact = isCompact,
+                            modifier = Modifier.weight(1f),
+                        )
+                        CourtDicePod3D(
+                            courtColor = PlayerColor.GREEN,
+                            isRightSide = true,
+                            restingDice = courtRestingDice(PlayerColor.GREEN),
+                            state = state,
+                            vm = vm,
+                            bengaliDigits = bengaliDigits,
+                            compact = isCompact,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+
+                    // Maximized 3D Ludo Board
+                    LudoBoard(
+                        state = state,
+                        rules = vm.rules,
+                        interactive = vm.isMyTurn,
+                        onToken = vm::onTokenClicked,
+                        modifier = Modifier.size(boardSide),
+                    )
+
+                    // Bottom Courts Row: BLUE (Bottom-Left Court) & YELLOW (Bottom-Right Court)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CourtDicePod3D(
+                            courtColor = PlayerColor.BLUE,
+                            isRightSide = false,
+                            restingDice = courtRestingDice(PlayerColor.BLUE),
+                            state = state,
+                            vm = vm,
+                            bengaliDigits = bengaliDigits,
+                            compact = isCompact,
+                            modifier = Modifier.weight(1f),
+                        )
+                        CourtDicePod3D(
+                            courtColor = PlayerColor.YELLOW,
+                            isRightSide = true,
+                            restingDice = courtRestingDice(PlayerColor.YELLOW),
+                            state = state,
+                            vm = vm,
+                            bengaliDigits = bengaliDigits,
+                            compact = isCompact,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
 
-                LudoBoard(
-                    state = state,
-                    rules = vm.rules,
-                    interactive = vm.isMyTurn,
-                    onToken = vm::onTokenClicked,
-                    modifier = Modifier.size(boardSide),
-                )
-
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CornerPlayerPod3D(PlayerColor.BLUE, state, vm, bengaliDigits, compact = isCompact, modifier = Modifier.weight(1f))
-                    CornerPlayerPod3D(PlayerColor.YELLOW, state, vm, bengaliDigits, compact = isCompact, modifier = Modifier.weight(1f))
-                }
-
-                GameControlDock3D(
-                    state = state,
-                    seats = seats,
-                    vm = vm,
-                    bengaliDigits = bengaliDigits,
-                    compact = isCompact,
-                    nameOf = ::nameOf,
-                )
+                Spacer(Modifier.height(2.dp))
             }
         }
     }
@@ -1663,10 +1698,6 @@ fun GameScreen(vm: GameViewModel, onLeaveRequest: () -> Unit) {
         PauseMenu3DDialog(
             vm = vm,
             onResume = { showPauseDialog = false },
-            onRules = {
-                showPauseDialog = false
-                vm.openRules()
-            },
             onQuitToHome = {
                 showPauseDialog = false
                 onLeaveRequest()
@@ -1738,14 +1769,31 @@ fun GameScreen(vm: GameViewModel, onLeaveRequest: () -> Unit) {
 
 @Composable
 private fun GameTopCrestBar3D(
+    state: GameState,
     vm: GameViewModel,
     compact: Boolean,
     bengaliDigits: Boolean,
+    nameOf: (Int) -> String,
     onOpenPause: () -> Unit,
     onOpenChat: () -> Unit,
     onOpenHostPlayers: () -> Unit = {},
 ) {
-    val btnSize = if (compact) 35.dp else 39.dp
+    val btnSize = if (compact) 36.dp else 40.dp
+    val ev = state.lastEvent
+    val eventSubtitle = when (ev.type) {
+        EventType.CAPTURED -> stringResource(R.string.ev_captured, nameOf(ev.player), nameOf(ev.victim))
+        EventType.REACHED_HOME -> stringResource(R.string.ev_home, nameOf(ev.player))
+        EventType.PLAYER_FINISHED -> stringResource(R.string.ev_finished, nameOf(ev.player))
+        EventType.NO_MOVE -> stringResource(R.string.ev_no_move, nameOf(ev.player), ev.dice).toLocalizedDigits(bengaliDigits)
+        EventType.THREE_SIXES -> stringResource(R.string.ev_three_sixes, nameOf(ev.player))
+        else -> buildList {
+            if (vm.rules.teamPlay) add("2v2".toLocalizedDigits(bengaliDigits))
+            if (vm.rules.turnTimerSeconds > 0) {
+                add(stringResource(R.string.timer_seconds, vm.rules.turnTimerSeconds).toLocalizedDigits(bengaliDigits))
+            }
+        }.joinToString(" · ")
+    }
+
     Row(
         Modifier
             .fillMaxWidth()
@@ -1772,21 +1820,15 @@ private fun GameTopCrestBar3D(
                 textAlign = TextAlign.Start,
                 maxLines = 1,
             )
-            val modeBadge = buildList {
-                if (vm.rules.teamPlay) add("2v2".toLocalizedDigits(bengaliDigits))
-                if (vm.rules.quickMode) add(stringResource(R.string.nav_quick))
-                if (vm.rules.turnTimerSeconds > 0) {
-                    add(stringResource(R.string.timer_seconds, vm.rules.turnTimerSeconds).toLocalizedDigits(bengaliDigits))
-                }
-            }.joinToString(" · ")
-            if (modeBadge.isNotEmpty()) {
+            if (eventSubtitle.isNotEmpty()) {
                 Text(
-                    modeBadge,
-                    fontSize = 10.sp,
+                    eventSubtitle,
+                    fontSize = 10.5.sp,
                     color = Color(0xFFBAE6FD),
                     fontWeight = FontWeight.Bold,
-                    lineHeight = 11.sp,
+                    lineHeight = 12.sp,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -1808,18 +1850,6 @@ private fun GameTopCrestBar3D(
             )
         }
         Glossy3DSquareIconButton(
-            kind = QuickIconKind.THEME_WHEEL,
-            contentDescription = stringResource(R.string.board_skin_label),
-            onClick = vm::cycleBoardSkin,
-            size = btnSize,
-        )
-        Glossy3DSquareIconButton(
-            kind = if (vm.soundEnabled) QuickIconKind.SOUND_ON else QuickIconKind.SOUND_OFF,
-            contentDescription = stringResource(R.string.sound_effects),
-            onClick = vm::toggleSoundQuick,
-            size = btnSize,
-        )
-        Glossy3DSquareIconButton(
             kind = QuickIconKind.CHAT,
             contentDescription = stringResource(R.string.quick_chat),
             onClick = onOpenChat,
@@ -1829,29 +1859,33 @@ private fun GameTopCrestBar3D(
 }
 
 /**
- * Reference 2 Style Gold-Trimmed 3D Corner Player Pod with Framed Avatar, Token Progress Orbs,
- * Integrated 3D Dice Bay, Crown/Capture Counter & Turn Timer!
+ * Phase 2.2 Per-Court 3D Player & Dedicated Dice Roll Control!
+ * Placed directly in front of each court (RED Top-Left, GREEN Top-Right, BLUE Bottom-Left, YELLOW Bottom-Right).
+ * Every court owns its own 3D Dice Roll Box; only the active turn's court dice lights up and accepts roll taps.
  */
 @Composable
-private fun CornerPlayerPod3D(
-    cornerColor: PlayerColor,
+private fun CourtDicePod3D(
+    courtColor: PlayerColor,
+    isRightSide: Boolean,
+    restingDice: Int,
     state: GameState,
     vm: GameViewModel,
     bengaliDigits: Boolean,
     compact: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val playerIdx = state.players.indexOfFirst { it.color == cornerColor }
-    val emptyHeight: Dp = if (compact) 48.dp else 56.dp
-    val podShape = RoundedCornerShape(15.dp)
+    val playerIdx = state.players.indexOfFirst { it.color == courtColor }
+    val podShape = RoundedCornerShape(16.dp)
+    val diceSize = if (compact) 46.dp else 52.dp
 
     if (playerIdx < 0) {
+        // Unoccupied court in 2-player / 3-player game: keep quiet court alignment so active court dice stay directly in front of their own courts
         Box(
             modifier
-                .height(emptyHeight)
+                .height(if (compact) 56.dp else 64.dp)
                 .clip(podShape)
-                .background(Color(0xFF081B4B).copy(alpha = 0.45f))
-                .border(1.2.dp, LudoColors.GoldDeep.copy(alpha = 0.35f), podShape),
+                .background(Color(0xFF07163E).copy(alpha = 0.30f))
+                .border(1.dp, courtColor.ui.copy(alpha = 0.22f), podShape),
         )
         return
     }
@@ -1861,63 +1895,119 @@ private fun CornerPlayerPod3D(
     val isCurrent = playerIdx == state.current && state.phase != Phase.OVER
     val isPartnerTurn = vm.rules.teamPlay && !isCurrent && state.phase != Phase.OVER &&
         p.color.teamId == state.currentPlayer.color.teamId
-    val bubble = vm.chatBubbles[cornerColor]
+    val canRollHere = isCurrent && vm.isMyTurn && state.phase == Phase.ROLL
+    val canMovePartnerNow = vm.rules.teamPlay && state.movable.any { it.player != state.current }
+    val bubble = vm.chatBubbles[courtColor]
+
+    val statusText = when {
+        canRollHere -> stringResource(R.string.court_tap_roll)
+        isCurrent && vm.isMyTurn && canMovePartnerNow -> stringResource(R.string.court_pick_partner)
+        isCurrent && vm.isMyTurn -> stringResource(R.string.court_pick_token)
+        isCurrent -> stringResource(R.string.court_ai_turn)
+        else -> stringResource(R.string.court_waiting)
+    }
 
     val bgBrush = when {
-        isCurrent -> Brush.verticalGradient(listOf(Color(0xFF1E56C8), Color(0xFF103282)))
+        isCurrent -> Brush.verticalGradient(listOf(Color(0xFF1F5BD6), Color(0xFF103385)))
         isPartnerTurn -> Brush.verticalGradient(listOf(Color(0xFF163F99), Color(0xFF0C2563)))
-        else -> Brush.verticalGradient(listOf(Color(0xFF112F75), Color(0xFF081A48)))
+        else -> Brush.verticalGradient(listOf(Color(0xFF102A6B), Color(0xFF071740)))
     }
     val borderBrush = when {
         isCurrent -> Brush.verticalGradient(listOf(Color(0xFF86EFAC), LudoColors.GoldLight, Color(0xFF22C55E)))
         isPartnerTurn -> Brush.verticalGradient(listOf(LudoColors.GoldLight, LudoColors.Gold))
-        else -> Brush.verticalGradient(listOf(LudoColors.Gold, LudoColors.GoldDeep))
+        else -> Brush.verticalGradient(listOf(courtColor.ui.copy(alpha = 0.65f), LudoColors.GoldDeep.copy(alpha = 0.7f)))
+    }
+
+    @Composable
+    fun CourtDiceSlot() {
+        Box(
+            Modifier
+                .alpha(if (isCurrent) 1f else 0.42f),
+            contentAlignment = Alignment.Center,
+        ) {
+            Dice(
+                value = if (isCurrent && state.dice > 0) state.dice else restingDice,
+                rollId = if (isCurrent) state.rollId else 0,
+                color = courtColor.ui,
+                enabled = canRollHere,
+                onClick = vm::onRollClicked,
+                size = diceSize,
+            )
+        }
+    }
+
+    @Composable
+    fun CourtAvatarBadge() {
+        Box(
+            Modifier
+                .size(if (compact) 34.dp else 38.dp)
+                .shadow(3.dp, RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(10.dp))
+                .background(Brush.verticalGradient(listOf(courtColor.uiLight, courtColor.ui, courtColor.uiDark)))
+                .border(1.8.dp, Color.White, RoundedCornerShape(10.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(seat?.avatar ?: "🎲", fontSize = if (compact) 16.sp else 18.sp)
+        }
     }
 
     Box(modifier) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .shadow(if (isCurrent) 8.dp else 4.dp, podShape)
+                .shadow(if (isCurrent) 10.dp else 4.dp, podShape)
                 .clip(podShape)
                 .background(bgBrush)
-                .border(width = if (isCurrent) 2.6.dp else 1.6.dp, brush = borderBrush, shape = podShape)
-                .padding(horizontal = 7.dp, vertical = if (compact) 4.dp else 5.dp),
+                .border(width = if (isCurrent) 2.8.dp else 1.5.dp, brush = borderBrush, shape = podShape)
+                .padding(horizontal = 7.dp, vertical = if (compact) 5.dp else 6.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                // Framed 3D Avatar Square (Reference 2 style)
-                Box(
-                    Modifier
-                        .size(if (compact) 32.dp else 36.dp)
-                        .shadow(3.dp, RoundedCornerShape(9.dp))
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(Brush.verticalGradient(listOf(cornerColor.uiLight, cornerColor.uiDark)))
-                        .border(1.8.dp, Color.White, RoundedCornerShape(9.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(seat?.avatar ?: "🎲", fontSize = if (compact) 15.sp else 17.sp)
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (isRightSide) {
+                    // Right-side Courts (GREEN Top-Right, YELLOW Bottom-Right): Dice Box on inner-left, Player Info + Avatar on right
+                    CourtDiceSlot()
+                } else {
+                    CourtAvatarBadge()
                 }
 
-                Spacer(Modifier.width(6.dp))
-
-                Column(Modifier.weight(1f)) {
+                Column(
+                    Modifier.weight(1f),
+                    horizontalAlignment = if (isRightSide) Alignment.End else Alignment.Start,
+                ) {
                     OutlinedGameText(
-                        text = (seat?.name ?: p.name) + if (vm.mode != Mode.LOCAL && vm.canControl(playerIdx)) " ★" else "",
-                        fontSize = if (compact) 11.sp else 12.sp,
+                        text = (seat?.name ?: p.name),
+                        fontSize = if (compact) 11.5.sp else 12.5.sp,
                         fillColor = if (isCurrent) Color(0xFFFFF59D) else Color.White,
                         outlineWidthPx = 3.5f,
-                        textAlign = TextAlign.Start,
+                        textAlign = if (isRightSide) TextAlign.End else TextAlign.Start,
                         maxLines = 1,
                     )
+                    Text(
+                        text = statusText,
+                        fontSize = if (compact) 9.5.sp else 10.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = when {
+                            canRollHere -> Color(0xFF86EFAC)
+                            isCurrent -> Color(0xFFFDE047)
+                            else -> Color(0xFF93C5FD).copy(alpha = 0.75f)
+                        },
+                        maxLines = 1,
+                        lineHeight = 12.sp,
+                    )
                     Spacer(Modifier.height(2.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        // 4 Glossy 3D Token Status Dots
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(2.5.dp)) {
                             p.tokens.forEach { rel ->
                                 val dotCol = when (rel) {
                                     Board.FINISH -> LudoColors.GoldLight
                                     Board.YARD -> Color(0xFF1E3A8A)
-                                    else -> cornerColor.uiLight
+                                    else -> courtColor.uiLight
                                 }
                                 Box(
                                     Modifier
@@ -1938,7 +2028,7 @@ private fun CornerPlayerPod3D(
                             )
                         } else if (vm.rules.teamPlay) {
                             TeamLinkBadge(
-                                color = cornerColor,
+                                color = courtColor,
                                 label = stringResource(if (p.color.teamId == 0) R.string.team_short_a else R.string.team_short_b),
                                 highlighted = isCurrent || isPartnerTurn,
                             )
@@ -1946,33 +2036,11 @@ private fun CornerPlayerPod3D(
                     }
                 }
 
-                // Integrated Recessed 3D Dice Bay inside the Player Pod (Reference 2 signature element!)
-                val podDiceSize = if (compact) 34.dp else 38.dp
-                if (isCurrent) {
-                    Dice(
-                        value = state.dice,
-                        rollId = state.rollId,
-                        color = cornerColor.ui,
-                        enabled = vm.isMyTurn && state.phase == Phase.ROLL,
-                        onClick = vm::onRollClicked,
-                        size = podDiceSize,
-                    )
+                if (isRightSide) {
+                    CourtAvatarBadge()
                 } else {
-                    Box(
-                        Modifier
-                            .size(podDiceSize)
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(Color(0xFF050E29))
-                            .border(1.dp, Color(0xFF1E3A8A), RoundedCornerShape(9.dp)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(
-                            Modifier
-                                .size(podDiceSize * 0.42f)
-                                .clip(CircleShape)
-                                .background(cornerColor.ui.copy(alpha = 0.35f)),
-                        )
-                    }
+                    // Left-side Courts (RED Top-Left, BLUE Bottom-Left): Avatar + Info on left, Dice Box on inner-right
+                    CourtDiceSlot()
                 }
             }
 
@@ -1986,13 +2054,12 @@ private fun CornerPlayerPod3D(
             }
         }
 
-        // Comic Speech Bubble Overlay
         AnimatedVisibility(
             visible = bubble != null,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
-                .align(Alignment.TopEnd)
+                .align(if (isRightSide) Alignment.TopStart else Alignment.TopEnd)
                 .padding(2.dp),
         ) {
             if (bubble != null) {
@@ -2015,112 +2082,6 @@ private fun CornerPlayerPod3D(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun GameControlDock3D(
-    state: GameState,
-    seats: List<Seat>,
-    vm: GameViewModel,
-    bengaliDigits: Boolean,
-    compact: Boolean,
-    nameOf: (Int) -> String,
-) {
-    val ev = state.lastEvent
-    val eventText = when (ev.type) {
-        EventType.CAPTURED -> stringResource(R.string.ev_captured, nameOf(ev.player), nameOf(ev.victim))
-        EventType.REACHED_HOME -> stringResource(R.string.ev_home, nameOf(ev.player))
-        EventType.RELEASED -> stringResource(R.string.ev_released, nameOf(ev.player))
-        EventType.PLAYER_FINISHED -> stringResource(R.string.ev_finished, nameOf(ev.player))
-        EventType.NO_MOVE -> stringResource(R.string.ev_no_move, nameOf(ev.player), ev.dice).toLocalizedDigits(bengaliDigits)
-        EventType.THREE_SIXES -> stringResource(R.string.ev_three_sixes, nameOf(ev.player))
-        else -> null
-    }
-    val canMovePartnerNow = vm.rules.teamPlay && state.movable.any { it.player != state.current }
-    val turnText = when {
-        state.phase == Phase.OVER -> stringResource(R.string.game_over)
-        vm.isMyTurn && state.phase == Phase.ROLL -> stringResource(R.string.your_turn_roll)
-        vm.isMyTurn && canMovePartnerNow -> stringResource(R.string.your_turn_move_partner)
-        vm.isMyTurn -> stringResource(R.string.your_turn_move)
-        vm.mode == Mode.LOCAL || seats.getOrNull(state.current)?.type == SeatType.AI ->
-            stringResource(R.string.turn_of, nameOf(state.current))
-        else -> stringResource(R.string.waiting_for, nameOf(state.current))
-    }
-
-    val dockShape = RoundedCornerShape(18.dp)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .shadow(8.dp, dockShape)
-            .clip(dockShape)
-            .background(Brush.verticalGradient(listOf(Color(0xFF153E90), Color(0xFF081B4B))))
-            .border(2.dp, Brush.horizontalGradient(listOf(LudoColors.Gold, state.currentPlayer.color.uiLight, LudoColors.Gold)), dockShape)
-            .padding(horizontal = if (compact) 10.dp else 12.dp, vertical = if (compact) 5.dp else 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                ColorDot(state.currentPlayer.color.ui, 13)
-                OutlinedGameText(
-                    text = turnText,
-                    fontSize = if (compact) 13.sp else 14.5.sp,
-                    fillColor = Color(0xFFFFF59D),
-                    outlineWidthPx = 4f,
-                    textAlign = TextAlign.Start,
-                    maxLines = 1,
-                )
-                if (state.consecutiveSixes > 0) {
-                    Text(
-                        "🔥${"6×${state.consecutiveSixes}".toLocalizedDigits(bengaliDigits)}",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = Color(0xFFFB923C),
-                    )
-                }
-            }
-            if (eventText != null) {
-                Text(
-                    eventText,
-                    fontSize = if (compact) 10.5.sp else 11.5.sp,
-                    color = Color(0xFFBAE6FD),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (state.diceHistory.isNotEmpty()) {
-                Spacer(Modifier.height(2.dp))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(stringResource(R.string.dice_history), fontSize = 10.sp, color = Color(0xFF93C5FD))
-                    state.diceHistory.takeLast(6).forEach { d ->
-                        Box(
-                            Modifier
-                                .size(if (compact) 16.dp else 18.dp)
-                                .clip(RoundedCornerShape(5.dp))
-                                .background(if (d == 6) Color(0xFF78350F) else Color(0xFF061336))
-                                .border(1.dp, if (d == 6) LudoColors.GoldLight else Color(0xFF1D4ED8), RoundedCornerShape(5.dp)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                d.formatLocalized(bengaliDigits),
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = if (d == 6) Color(0xFFFFF59D) else Color.White,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.width(8.dp))
-        Dice(
-            value = state.dice,
-            rollId = state.rollId,
-            color = state.players[if (state.phase == Phase.MOVE) state.current else ev.player.coerceAtLeast(0)].color.ui,
-            enabled = vm.isMyTurn && state.phase == Phase.ROLL,
-            onClick = vm::onRollClicked,
-            size = if (compact) 50.dp else 56.dp,
-        )
     }
 }
 
@@ -2194,7 +2155,6 @@ private fun TurnCountdownBar3D(
 private fun PauseMenu3DDialog(
     vm: GameViewModel,
     onResume: () -> Unit,
-    onRules: () -> Unit,
     onQuitToHome: () -> Unit,
 ) {
     Dialog(onDismissRequest = onResume) {
@@ -2229,16 +2189,6 @@ private fun PauseMenu3DDialog(
                     lipColor = Color(0xFF14532D),
                     borderColor = Color(0xFFBBF7D0),
                     textOutlineColor = Color(0xFF052E16),
-                )
-                Glossy3DButton(
-                    text = stringResource(R.string.pause_rules),
-                    onClick = onRules,
-                    modifier = Modifier.fillMaxWidth(),
-                    topColor = Color(0xFF38BDF8),
-                    bottomColor = Color(0xFF0284C7),
-                    lipColor = Color(0xFF075985),
-                    borderColor = Color(0xFFBAE6FD),
-                    textOutlineColor = Color(0xFF082F49),
                 )
                 Glossy3DButton(
                     text = stringResource(R.string.pause_quit),
@@ -2357,7 +2307,6 @@ private fun VictoryPodium3DDialog(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                // 3D Crown Trophy Crest
                 Box(
                     Modifier
                         .size(72.dp)
@@ -2570,7 +2519,6 @@ fun StatsScreen(vm: GameViewModel) {
                         fontWeight = FontWeight.ExtraBold,
                     )
                     Spacer(Modifier.height(8.dp))
-                    // Glossy 3D Orange XP Bar
                     Box(
                         Modifier
                             .fillMaxWidth()
@@ -2680,6 +2628,8 @@ fun RulesScreen(vm: GameViewModel) {
     ScreenScaffold(
         title = stringResource(R.string.rules_title),
         onBack = vm::closeRules,
+        bottomNavTab = BottomNavTab.RULES,
+        onBottomNav = { handleBottomNav(it, vm) },
     ) {
         Column(
             Modifier
