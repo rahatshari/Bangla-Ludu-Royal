@@ -243,7 +243,9 @@ private fun App(vm: GameViewModel) {
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))
     }
 
-    if (vm.apkUpdater.showUpdatePopup && vm.screen != Screen.GAME) {
+    if (vm.needsInitialNameSetup) {
+        com.ludu.game.ui.InitialNameSetupDialog(vm)
+    } else if (vm.apkUpdater.showUpdatePopup && vm.screen != Screen.GAME) {
         com.ludu.game.ui.AutoUpdate3DDialog(updater = vm.apkUpdater)
     }
 

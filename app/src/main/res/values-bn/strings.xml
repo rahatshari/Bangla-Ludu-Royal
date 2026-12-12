@@ -307,4 +307,18 @@
     <string name="update_popup_subtitle">নতুন সংস্করণ v%1$s এখন ইনস্টলের জন্য প্রস্তুত</string>
     <string name="update_popup_now_btn">এখনই আপডেট করুন</string>
     <string name="update_popup_later_btn">পরে করব</string>
+
+    <!-- Phase 2.5: Mandatory Name Onboarding, Compact Top-Right Circular Profile & Standard Ludo Defaults -->
+    <string name="onboarding_title">স্বাগতম! আপনার নাম লিখুন</string>
+    <string name="onboarding_subtitle">গেমে প্রবেশ করতে আপনার নাম দেওয়া বাধ্যতামূলক</string>
+    <string name="onboarding_name_hint">এখানে আপনার নাম লিখুন</string>
+    <string name="onboarding_name_error">দয়া করে আগে আপনার নাম লিখুন</string>
+    <string name="onboarding_continue_btn">সংরক্ষণ করে প্রবেশ করুন</string>
+    <string name="profile_popup_title">খেলোয়াড় প্রোফাইল</string>
+    <string name="profile_view_all_stats">সম্পূর্ণ রেকর্ড দেখুন</string>
+    <string name="profile_close_btn">ঠিক আছে</string>
+    <string name="standard_rules_card_title">সাধারণ লুডু নিয়মাবলী (সব সাধারণ মোড)</string>
+    <string name="standard_rules_summary">• ছক্কায় ৬ উঠলে ঘর থেকে গুটি বের হবে এবং অতিরিক্ত দান পাওয়া যাবে।\n• পরপর ৩ বার ৬ উঠলে সেই দান বাতিল হবে।\n• স্টার (★) ও শুরুর রঙিন ঘরে গুটি নিরাপদ থাকবে (কাটা যাবে না)।\n• প্রতিপক্ষের গুটি কাটলে এবং নিজের গুটি ঘরে তুললে অতিরিক্ত দান পাওয়া যাবে।\n• মূল ঘরে ঢুকতে সঠিক সংখ্যার দান প্রয়োজন।</string>
+    <string name="team_2v2_only_rules_title">টিম লুডু (২ বনাম ২) — আঞ্চলিক নিয়ম</string>
+    <string name="team_2v2_only_rules_note">এই আঞ্চলিক নিয়মগুলো শুধুমাত্র \"টিম লুডু (২ বনাম ২)\" মোডের জন্য প্রযোজ্য। অন্য সব মোডে সাধারণ লুডুর নিয়ম চলবে।</string>
 </resources>

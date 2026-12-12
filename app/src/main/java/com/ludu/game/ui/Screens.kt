@@ -323,17 +323,21 @@ fun HomeScreen(
     val stats = vm.stats
     val bengaliDigits = isBanglaLocale()
     var activeModal by rememberSaveable { mutableStateOf(HomeHubModal.NONE) }
+    var showProfilePopup by rememberSaveable { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Royal3DTopHud(
-            playerName = vm.playerName,
-            playerAvatar = vm.playerAvatar,
-            level = stats.level,
-            xpInLevel = stats.xpInLevel,
-            wins = stats.wins,
-            totalXp = stats.xp,
-            bengaliDigits = bengaliDigits,
-        )
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 12.dp, top = 8.dp),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            CompactProfileAvatarButton(
+                playerName = vm.playerName,
+                playerAvatar = vm.playerAvatar,
+                onClick = { showProfilePopup = true },
+            )
+        }
 
         Column(
             Modifier
@@ -442,7 +446,7 @@ fun HomeScreen(
                     lipColor = Color(0xFF9A3412),
                     borderColor = Color(0xFFFED7AA),
                     textOutlineColor = Color(0xFF431407),
-                    onClick = { activeModal = HomeHubModal.WIFI },
+                    onClick = { vm.prepareStandardMultiplayerRules(); activeModal = HomeHubModal.WIFI },
                     modifier = Modifier.weight(1f),
                 )
                 Glossy3DModeCard(
@@ -453,7 +457,7 @@ fun HomeScreen(
                     lipColor = Color(0xFF4C1D95),
                     borderColor = Color(0xFFDDD6FE),
                     textOutlineColor = Color(0xFF2E1065),
-                    onClick = { activeModal = HomeHubModal.BLUETOOTH },
+                    onClick = { vm.prepareStandardMultiplayerRules(); activeModal = HomeHubModal.BLUETOOTH },
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -504,6 +508,216 @@ fun HomeScreen(
             onDismiss = { activeModal = HomeHubModal.NONE },
         )
         HomeHubModal.NONE -> {}
+    }
+
+    if (showProfilePopup) {
+        ProfilePopupDialog(
+            vm = vm,
+            level = stats.level,
+            xpInLevel = stats.xpInLevel,
+            wins = stats.wins,
+            totalXp = stats.xp,
+            bengaliDigits = bengaliDigits,
+            onViewStats = { showProfilePopup = false; vm.openStats() },
+            onDismiss = { showProfilePopup = false },
+        )
+    }
+}
+
+@Composable
+private fun CompactProfileAvatarButton(
+    playerName: String,
+    playerAvatar: String,
+    onClick: () -> Unit,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .widthIn(max = 92.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(4.dp),
+    ) {
+        Box(
+            Modifier
+                .size(52.dp)
+                .shadow(6.dp, CircleShape)
+                .clip(CircleShape)
+                .background(Brush.verticalGradient(listOf(Color(0xFF1E3A8A), Color(0xFF0B1E4D))))
+                .border(2.5.dp, Brush.verticalGradient(listOf(LudoColors.GoldLight, LudoColors.Gold, LudoColors.GoldDeep)), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(playerAvatar, fontSize = 26.sp)
+        }
+        Spacer(Modifier.height(3.dp))
+        OutlinedGameText(
+            text = playerName,
+            fontSize = 11.5.sp,
+            outlineWidthPx = 3.5f,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun AvatarPickerRow(selectedAvatar: String, onSelect: (String) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Prefs.AVATARS.forEach { av ->
+            val selected = selectedAvatar == av
+            Box(
+                Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(if (selected) Color(0xFF78350F) else Color(0xFF061336))
+                    .border(if (selected) 2.5.dp else 1.dp, if (selected) LudoColors.GoldLight else Color(0xFF1D4ED8), CircleShape)
+                    .clickable { onSelect(av) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(av, fontSize = 22.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfilePopupDialog(
+    vm: GameViewModel,
+    level: Int,
+    xpInLevel: Int,
+    wins: Int,
+    totalXp: Int,
+    bengaliDigits: Boolean,
+    onViewStats: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Royal3DPanel(modifier = Modifier.fillMaxWidth(), borderColor = LudoColors.GoldLight) {
+            OutlinedGameText(
+                text = stringResource(R.string.profile_popup_title),
+                fontSize = 17.sp,
+                fillColor = Color(0xFFFFF59D),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(10.dp))
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))) {
+                Royal3DTopHud(
+                    playerName = vm.playerName,
+                    playerAvatar = vm.playerAvatar,
+                    level = level,
+                    xpInLevel = xpInLevel,
+                    wins = wins,
+                    totalXp = totalXp,
+                    bengaliDigits = bengaliDigits,
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            OutlinedGameText(
+                text = stringResource(R.string.choose_avatar),
+                fontSize = 13.5.sp,
+                fillColor = Color(0xFFBAE6FD),
+            )
+            Spacer(Modifier.height(8.dp))
+            AvatarPickerRow(selectedAvatar = vm.playerAvatar, onSelect = vm::updatePlayerAvatar)
+            Spacer(Modifier.height(14.dp))
+            Glossy3DButton(
+                text = stringResource(R.string.profile_view_all_stats),
+                onClick = onViewStats,
+                modifier = Modifier.fillMaxWidth(),
+                height = 46.dp,
+            )
+            Spacer(Modifier.height(8.dp))
+            Glossy3DButton(
+                text = stringResource(R.string.profile_close_btn),
+                onClick = onDismiss,
+                modifier = Modifier.fillMaxWidth(),
+                topColor = Color(0xFFFB923C),
+                bottomColor = Color(0xFFEA580C),
+                lipColor = Color(0xFF9A3412),
+                borderColor = Color(0xFFFED7AA),
+                textOutlineColor = Color(0xFF431407),
+                height = 44.dp,
+            )
+        }
+    }
+}
+
+/** First-launch, non-dismissable name entry. The player cannot enter the game without a name. */
+@Composable
+fun InitialNameSetupDialog(vm: GameViewModel) {
+    var name by rememberSaveable { mutableStateOf("") }
+    var avatar by rememberSaveable { mutableStateOf(vm.playerAvatar) }
+    var showError by rememberSaveable { mutableStateOf(false) }
+    Dialog(
+        onDismissRequest = {},
+        properties = androidx.compose.ui.window.DialogProperties(
+            dismissOnBackPress = false,
+            dismissOnClickOutside = false,
+        ),
+    ) {
+        Royal3DPanel(modifier = Modifier.fillMaxWidth(), borderColor = LudoColors.GoldLight) {
+            OutlinedGameText(
+                text = stringResource(R.string.onboarding_title),
+                fontSize = 18.sp,
+                fillColor = Color(0xFFFFF59D),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                stringResource(R.string.onboarding_subtitle),
+                color = Color(0xFFBAE6FD),
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(14.dp))
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier
+                        .size(72.dp)
+                        .clip(CircleShape)
+                        .background(Brush.verticalGradient(listOf(Color(0xFF1E3A8A), Color(0xFF0B1E4D))))
+                        .border(3.dp, LudoColors.GoldLight, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) { Text(avatar, fontSize = 36.sp) }
+            }
+            Spacer(Modifier.height(10.dp))
+            AvatarPickerRow(selectedAvatar = avatar, onSelect = { avatar = it })
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it.take(16); if (it.isNotBlank()) showError = false },
+                singleLine = true,
+                label = { Text(stringResource(R.string.your_name)) },
+                placeholder = { Text(stringResource(R.string.onboarding_name_hint)) },
+                isError = showError,
+                modifier = Modifier.fillMaxWidth(),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    focusedBorderColor = LudoColors.GoldLight,
+                    unfocusedBorderColor = Color(0xFF60A5FA),
+                    focusedLabelColor = LudoColors.GoldLight,
+                    unfocusedLabelColor = Color(0xFFBAE6FD),
+                    cursorColor = LudoColors.GoldLight,
+                ),
+            )
+            if (showError) {
+                Spacer(Modifier.height(4.dp))
+                Text(stringResource(R.string.onboarding_name_error), color = Color(0xFFFCA5A5), fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.height(14.dp))
+            Glossy3DButton(
+                text = stringResource(R.string.onboarding_continue_btn),
+                onClick = { if (!vm.completeInitialNameSetup(name, avatar)) showError = true },
+                modifier = Modifier.fillMaxWidth(),
+                height = 48.dp,
+            )
+        }
     }
 }
 
@@ -978,23 +1192,18 @@ fun LobbyScreen(vm: GameViewModel, onBackRequest: () -> Unit = vm::goHome) {
                         ) {
                             Royal3DChip(
                                 label = stringResource(R.string.players_2),
-                                selected = !vm.rules.teamPlay && activeCount == 2,
-                                onClick = { vm.configureVsComputer(playerCount = 2, teamMode = false) },
+                                selected = activeCount == 2,
+                                onClick = { vm.configureVsComputer(playerCount = 2) },
                             )
                             Royal3DChip(
                                 label = stringResource(R.string.players_3),
-                                selected = !vm.rules.teamPlay && activeCount == 3,
-                                onClick = { vm.configureVsComputer(playerCount = 3, teamMode = false) },
+                                selected = activeCount == 3,
+                                onClick = { vm.configureVsComputer(playerCount = 3) },
                             )
                             Royal3DChip(
                                 label = stringResource(R.string.players_4),
-                                selected = !vm.rules.teamPlay && activeCount == 4,
-                                onClick = { vm.configureVsComputer(playerCount = 4, teamMode = false) },
-                            )
-                            Royal3DChip(
-                                label = stringResource(R.string.vs_ai_team_2v2),
-                                selected = vm.rules.teamPlay,
-                                onClick = { vm.configureVsComputer(playerCount = 4, teamMode = true) },
+                                selected = activeCount == 4,
+                                onClick = { vm.configureVsComputer(playerCount = 4) },
                             )
                         }
                     }
@@ -1018,34 +1227,19 @@ fun LobbyScreen(vm: GameViewModel, onBackRequest: () -> Unit = vm::goHome) {
                         ) {
                             Royal3DChip(
                                 label = stringResource(R.string.players_2),
-                                selected = !vm.rules.teamPlay && activeCount == 2,
-                                onClick = { vm.configurePassAndPlay(humanCount = 2, teamMode = false) },
+                                selected = activeCount == 2,
+                                onClick = { vm.configurePassAndPlay(humanCount = 2) },
                             )
                             Royal3DChip(
                                 label = stringResource(R.string.players_3),
-                                selected = !vm.rules.teamPlay && activeCount == 3,
-                                onClick = { vm.configurePassAndPlay(humanCount = 3, teamMode = false) },
+                                selected = activeCount == 3,
+                                onClick = { vm.configurePassAndPlay(humanCount = 3) },
                             )
                             Royal3DChip(
                                 label = stringResource(R.string.players_4),
-                                selected = !vm.rules.teamPlay && activeCount == 4,
-                                onClick = { vm.configurePassAndPlay(humanCount = 4, teamMode = false) },
+                                selected = activeCount == 4,
+                                onClick = { vm.configurePassAndPlay(humanCount = 4) },
                             )
-                            Royal3DChip(
-                                label = stringResource(R.string.friends_team_2v2_chip),
-                                selected = vm.rules.teamPlay,
-                                onClick = { vm.configurePassAndPlay(humanCount = 4, teamMode = true) },
-                            )
-                        }
-                        if (vm.rules.teamPlay) {
-                            Spacer(Modifier.height(8.dp))
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                TeamLinkBadge(PlayerColor.RED, stringResource(R.string.team_a), highlighted = true)
-                                TeamLinkBadge(PlayerColor.GREEN, stringResource(R.string.team_b), highlighted = true)
-                            }
                         }
                     }
                 }
@@ -1073,28 +1267,21 @@ fun LobbyScreen(vm: GameViewModel, onBackRequest: () -> Unit = vm::goHome) {
                 }
 
                 vm.mode != Mode.LOCAL -> {
-                    // Wi-Fi / Bluetooth Multiplayer: Clear Solo vs Team Ludo (2v2) 3D Selector!
+                    // Wi-Fi / Bluetooth: mode is fixed by the entry point (normal card = classic
+                    // rules, Team Ludo card = 2v2 regional rules). Read-only indicator only.
                     Royal3DPanel(
                         modifier = Modifier.fillMaxWidth(),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                     ) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Royal3DChip(
-                                label = stringResource(R.string.multiplayer_mode_solo),
-                                selected = !vm.rules.teamPlay,
-                                enabled = vm.mode != Mode.CLIENT,
-                                onClick = { vm.setMultiplayerTeamPlay(false) },
-                            )
-                            Royal3DChip(
-                                label = stringResource(R.string.multiplayer_mode_team),
-                                selected = vm.rules.teamPlay,
-                                enabled = vm.mode != Mode.CLIENT,
-                                onClick = { vm.setMultiplayerTeamPlay(true) },
-                            )
-                        }
+                        OutlinedGameText(
+                            text = stringResource(
+                                if (vm.rules.teamPlay) R.string.multiplayer_mode_team
+                                else R.string.multiplayer_mode_solo,
+                            ),
+                            fontSize = 13.5.sp,
+                            fillColor = Color(0xFFFFF59D),
+                            textAlign = TextAlign.Start,
+                        )
                         if (vm.rules.teamPlay) {
                             Spacer(Modifier.height(8.dp))
                             Row(
@@ -2609,10 +2796,12 @@ fun StatsScreen(vm: GameViewModel) {
 
 @Composable
 fun RulesScreen(vm: GameViewModel) {
-    val r = vm.rules
     val editable = vm.canEditRules
+    // Regional rules only exist for Team Ludo (2v2). While a team session is running
+    // (or as a client) show the live rules; otherwise edit the saved team preset.
+    val r = if (vm.isTeamLuduSession && !editable) vm.rules else vm.teamRules
     fun set(f: (RuleSet) -> RuleSet) {
-        if (editable) vm.updateRules(f(r))
+        if (editable) vm.updateTeamRules(f(r))
     }
     val bengali = isBanglaLocale()
 
@@ -2637,47 +2826,60 @@ fun RulesScreen(vm: GameViewModel) {
                         fontWeight = FontWeight.Bold,
                     )
                 }
-            } else {
-                Royal3DPanel(modifier = Modifier.fillMaxWidth()) {
-                    OutlinedGameText(
-                        text = stringResource(R.string.preset_label),
-                        fontSize = 14.5.sp,
-                        fillColor = Color(0xFFFFF59D),
-                        textAlign = TextAlign.Start,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        listOf(
-                            RulePreset.BANGLA_TEAM to R.string.preset_bangla_team,
-                            RulePreset.QUICK_RUSH to R.string.preset_quick,
-                            RulePreset.CLASSIC_SOLO to R.string.preset_classic,
-                            RulePreset.HARDCORE_REGIONAL to R.string.preset_hardcore,
-                        ).forEach { (preset, labelRes) ->
-                            Royal3DChip(
-                                label = stringResource(labelRes),
-                                selected = r == preset.toRuleSet(),
-                                onClick = { vm.applyPreset(preset) },
-                            )
-                        }
-                    }
-                }
             }
 
+            // ---------------- Standard (classic) Ludo rules: all modes except Team Ludo
             Royal3DPanel(modifier = Modifier.fillMaxWidth()) {
                 OutlinedGameText(
-                    text = stringResource(R.string.regional_rules),
+                    text = stringResource(R.string.standard_rules_card_title),
                     fontSize = 16.5.sp,
                     fillColor = Color(0xFFFFF59D),
                     textAlign = TextAlign.Start,
                 )
                 Spacer(Modifier.height(6.dp))
-                RuleSwitch3D(stringResource(R.string.rule_team_play), r.teamPlay, editable) { v -> set { it.copy(teamPlay = v) } }
-                RuleSwitch3D(stringResource(R.string.rule_partner_shared), r.partnerSharedControl, editable && r.teamPlay) { v ->
+                Text(
+                    stringResource(R.string.standard_rules_summary),
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp,
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(stringResource(R.string.rule_turn_timer), fontWeight = FontWeight.Bold, color = Color(0xFFBAE6FD), fontSize = 13.5.sp)
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0, 15, 30, 45).forEach { sec ->
+                        val lbl = if (sec == 0) {
+                            stringResource(R.string.timer_off)
+                        } else {
+                            stringResource(R.string.timer_seconds, sec).toLocalizedDigits(bengali)
+                        }
+                        Royal3DChip(
+                            label = lbl,
+                            selected = vm.standardTurnTimerSeconds == sec,
+                            enabled = editable,
+                            onClick = { vm.updateStandardTurnTimer(sec) },
+                        )
+                    }
+                }
+            }
+
+            // ---------------- Team Ludo (2v2) only: regional rules
+            Royal3DPanel(modifier = Modifier.fillMaxWidth(), borderColor = LudoColors.GoldLight) {
+                OutlinedGameText(
+                    text = stringResource(R.string.team_2v2_only_rules_title),
+                    fontSize = 16.5.sp,
+                    fillColor = Color(0xFFFFF59D),
+                    textAlign = TextAlign.Start,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    stringResource(R.string.team_2v2_only_rules_note),
+                    color = Color(0xFFBAE6FD),
+                    fontSize = 12.5.sp,
+                    lineHeight = 17.sp,
+                )
+                Spacer(Modifier.height(6.dp))
+                RuleSwitch3D(stringResource(R.string.rule_partner_shared), r.partnerSharedControl, editable) { v ->
                     set { it.copy(partnerSharedControl = v) }
                 }
                 RegionalRules.all.forEach { hook ->
@@ -2685,16 +2887,6 @@ fun RulesScreen(vm: GameViewModel) {
                         set { it.copy(customRules = if (v) it.customRules + hook.id else it.customRules - hook.id) }
                     }
                 }
-            }
-
-            Royal3DPanel(modifier = Modifier.fillMaxWidth()) {
-                OutlinedGameText(
-                    text = stringResource(R.string.modern_rules_section),
-                    fontSize = 16.5.sp,
-                    fillColor = Color(0xFFFFF59D),
-                    textAlign = TextAlign.Start,
-                )
-                Spacer(Modifier.height(6.dp))
                 RuleSwitch3D(stringResource(R.string.rule_quick_mode), r.quickMode, editable) { v -> set { it.copy(quickMode = v) } }
                 RuleSwitch3D(stringResource(R.string.rule_start_one_out), r.startWithOneOut, editable) { v -> set { it.copy(startWithOneOut = v) } }
                 Spacer(Modifier.height(6.dp))
@@ -2715,9 +2907,9 @@ fun RulesScreen(vm: GameViewModel) {
                         )
                     }
                 }
-            }
-
-            Royal3DPanel(modifier = Modifier.fillMaxWidth()) {
+                Spacer(Modifier.height(10.dp))
+                HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
+                Spacer(Modifier.height(6.dp))
                 Text(stringResource(R.string.rule_release), fontWeight = FontWeight.Bold, color = Color(0xFFBAE6FD), fontSize = 13.5.sp)
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -2766,7 +2958,7 @@ fun RulesScreen(vm: GameViewModel) {
             if (editable) {
                 Glossy3DButton(
                     text = stringResource(R.string.reset_defaults),
-                    onClick = vm::resetRules,
+                    onClick = vm::resetTeamRules,
                     modifier = Modifier.fillMaxWidth(),
                     topColor = Color(0xFFFB923C),
                     bottomColor = Color(0xFFEA580C),

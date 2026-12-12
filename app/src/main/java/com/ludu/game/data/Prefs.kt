@@ -43,6 +43,11 @@ class Prefs(context: Context) {
         get() = sp.getString("name", null) ?: ""
         set(v) = sp.edit().putString("name", v).apply()
 
+    /** True only after the player has entered and saved their mandatory name on first launch. */
+    var hasCompletedProfileSetup: Boolean
+        get() = sp.getBoolean("profileSetupDone", false) || !sp.getString("name", null).isNullOrBlank()
+        set(v) = sp.edit().putBoolean("profileSetupDone", v).apply()
+
     var playerAvatar: String
         get() = sp.getString("avatar", null) ?: "👑"
         set(v) = sp.edit().putString("avatar", v).apply()
@@ -80,10 +85,21 @@ class Prefs(context: Context) {
         } ?: AiDifficulty.HARD
         set(v) = sp.edit().putString("aiDifficulty", v.name).apply()
 
+    var standardTurnTimerSeconds: Int
+        get() = sp.getInt("standardTurnTimerSeconds", 0)
+        set(v) = sp.edit().putInt("standardTurnTimerSeconds", v).apply()
+
+    /** Regional rules strictly scoped to Team Ludo (2v2) only — never applied to standard modes. */
+    var teamRules: RuleSet
+        get() = sp.getString("teamRules", null)?.let {
+            try { json.decodeFromString(RuleSet.serializer(), it) } catch (_: Exception) { null }
+        }?.copy(teamPlay = true) ?: RuleSet(teamPlay = true, partnerSharedControl = true)
+        set(v) = sp.edit().putString("teamRules", json.encodeToString(RuleSet.serializer(), v.copy(teamPlay = true))).apply()
+
     var rules: RuleSet
         get() = sp.getString("rules", null)?.let {
             try { json.decodeFromString(RuleSet.serializer(), it) } catch (e: Exception) { null }
-        } ?: RuleSet()
+        } ?: RuleSet.standardLudo()
         set(v) = sp.edit().putString("rules", json.encodeToString(RuleSet.serializer(), v)).apply()
 
     var stats: PlayerStats

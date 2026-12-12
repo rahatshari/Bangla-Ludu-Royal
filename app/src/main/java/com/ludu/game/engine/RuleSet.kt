@@ -90,4 +90,30 @@ data class RuleSet(
     val turnTimerSeconds: Int = 0,
     /** IDs of extra custom regional rules (see [RegionalRules]) that are switched on. */
     val customRules: Set<String> = emptySet(),
-)
+) {
+    companion object {
+        /**
+         * Pure standard classic Ludo rules used across all non-Team-2v2 modes
+         * (Vs Computer, Play with Friends, standard Wi-Fi, and standard Bluetooth).
+         */
+        fun standardLudo(turnTimerSeconds: Int = 0): RuleSet = RuleSet(
+            teamPlay = false,
+            partnerSharedControl = false,
+            releaseValues = setOf(6),
+            sixGivesExtraTurn = true,
+            maxConsecutiveSixes = 3,
+            captureGivesExtraTurn = true,
+            homeGivesExtraTurn = true,
+            safeSquares = true,
+            starSquaresSafe = true,
+            blockadeEnabled = false,
+            doubleIsSafe = false,
+            mustCaptureToEnterHome = false,
+            exactRollToFinish = true,
+            quickMode = false,
+            startWithOneOut = false,
+            turnTimerSeconds = turnTimerSeconds,
+            customRules = emptySet(),
+        )
+    }
+}

@@ -274,7 +274,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     var seats by mutableStateOf(defaultSeats()); private set
     var swapSelection by mutableStateOf<Int?>(null); private set
-    var rules by mutableStateOf(prefs.rules); private set
+    var isTeamLuduSession by mutableStateOf(false); private set
+    var standardTurnTimerSeconds by mutableIntStateOf(prefs.standardTurnTimerSeconds); private set
+    var teamRules by mutableStateOf(prefs.teamRules); private set
+    var rules by mutableStateOf(RuleSet.standardLudo(prefs.standardTurnTimerSeconds)); private set
     var game by mutableStateOf<GameState?>(null); private set
     var gameSeats by mutableStateOf<List<Seat>>(emptyList()); private set
 
@@ -283,6 +286,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     var connecting by mutableStateOf(false); private set
     var connectedCount by mutableIntStateOf(0); private set
 
+    var needsInitialNameSetup by mutableStateOf(!prefs.hasCompletedProfileSetup); private set
     var playerName by mutableStateOf(prefs.playerName.ifBlank { app.getString(R.string.default_player_name) }); private set
     var playerAvatar by mutableStateOf(prefs.playerAvatar); private set
     var autoMove by mutableStateOf(prefs.autoMove); private set
@@ -511,10 +515,31 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     // =================================================================== profile & settings
 
+    /** Mandatory first-launch name onboarding: requires a non-blank player name before entering the game. */
+    fun completeInitialNameSetup(rawName: String, chosenAvatar: String = playerAvatar): Boolean {
+        val clean = rawName.trim().take(16)
+        if (clean.isEmpty()) return false
+        playerName = clean
+        playerAvatar = chosenAvatar
+        prefs.playerName = clean
+        prefs.playerAvatar = chosenAvatar
+        prefs.hasCompletedProfileSetup = true
+        needsInitialNameSetup = false
+        seats = seats.map {
+            if (it.isProfile && it.type == SeatType.LOCAL) it.copy(name = clean, avatar = chosenAvatar) else it
+        }
+        return true
+    }
+
     fun updatePlayerName(name: String) {
-        playerName = name
-        prefs.playerName = name
-        seats = seats.map { if (it.isProfile && it.type == SeatType.LOCAL) it.copy(name = name.ifBlank { str(R.string.default_player_name) }) else it }
+        val trimmed = name.take(16)
+        playerName = trimmed
+        if (trimmed.isNotBlank()) {
+            prefs.playerName = trimmed.trim()
+            prefs.hasCompletedProfileSetup = true
+        }
+        val effective = trimmed.trim().ifBlank { str(R.string.default_player_name) }
+        seats = seats.map { if (it.isProfile && it.type == SeatType.LOCAL) it.copy(name = effective) else it }
     }
 
     fun updatePlayerAvatar(avatar: String) {
@@ -562,30 +587,34 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     val canEditRules: Boolean get() = mode != Mode.CLIENT && screenBeforeRules != Screen.GAME
 
-    fun updateRules(r: RuleSet) {
+    /** Updates optional turn timer for all Standard Ludo modes without adding any regional rules. */
+    fun updateStandardTurnTimer(seconds: Int) {
         if (mode == Mode.CLIENT) return
-        val enabledTeamNow = r.teamPlay && !rules.teamPlay
-        rules = r
-        prefs.rules = r
-        if (enabledTeamNow && mode == Mode.LOCAL) {
-            seats = seats.mapIndexed { i, it ->
-                if (it.type != SeatType.EMPTY) {
-                    it
-                } else if (lobbyFlavor == LobbyFlavor.VS_COMPUTER) {
-                    aiSeat(it.color, i)
-                } else {
-                    humanSeat(it.color, i)
-                }
-            }
+        standardTurnTimerSeconds = seconds
+        prefs.standardTurnTimerSeconds = seconds
+        if (!isTeamLuduSession) {
+            rules = RuleSet.standardLudo(seconds)
+            prefs.rules = rules
+            if (mode == Mode.HOST) broadcastLobby()
         }
-        if (mode == Mode.HOST) broadcastLobby()
     }
 
-    fun applyPreset(preset: RulePreset) = updateRules(preset.toRuleSet())
+    /** Updates regional 2v2 rules strictly scoped to Team Ludo (2v2) — never affects standard modes. */
+    fun updateTeamRules(r: RuleSet) {
+        if (mode == Mode.CLIENT) return
+        val enforcedTeam = r.copy(teamPlay = true)
+        teamRules = enforcedTeam
+        prefs.teamRules = enforcedTeam
+        if (isTeamLuduSession) {
+            rules = enforcedTeam
+            prefs.rules = enforcedTeam
+            if (mode == Mode.HOST) broadcastLobby()
+        }
+    }
 
-    fun resetRules() = updateRules(RuleSet())
+    fun resetTeamRules() = updateTeamRules(RuleSet(teamPlay = true, partnerSharedControl = true))
 
-    // =================================================================== lobby / seats & distinct non-overlapping modes (Phase 2.2)
+    // =================================================================== lobby / seats & distinct non-overlapping modes
 
     private fun aiSeat(color: PlayerColor, index: Int): Seat {
         val aiAvatars = listOf("🤖", "🦁", "🐯", "🦅")
@@ -595,9 +624,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     private fun humanSeat(color: PlayerColor, index: Int): Seat {
         val localAvatars = listOf(playerAvatar, "🌟", "🔥", "💎")
         val assignProfile = seats.noneIndexed { i, existing -> i != index && existing.type == SeatType.LOCAL && existing.isProfile }
+        val displayProfileName = playerName.trim().ifBlank { str(R.string.default_player_name) }
         return Seat(
             color = color,
-            name = if (assignProfile) playerName else "${str(R.string.player)} ${index + 1}",
+            name = if (assignProfile) displayProfileName else "${str(R.string.player)} ${index + 1}",
             type = SeatType.LOCAL,
             owner = HOST_ID,
             avatar = if (assignProfile) playerAvatar else localAvatars[index % localAvatars.size],
@@ -606,42 +636,40 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Mode 1: "কম্পিউটারের সাথে খেলুন" — ONLY mode with Computer (AI) opponents!
+     * Mode 1: "কম্পিউটারের সাথে খেলুন" — Pure Standard Classic Ludo against Computer (AI) opponents (zero regional rules).
      */
     fun startVsComputer() {
         leave()
         mode = Mode.LOCAL
+        isTeamLuduSession = false
         lobbyFlavor = LobbyFlavor.VS_COMPUTER
-        configureVsComputer(playerCount = 4, teamMode = false)
+        configureVsComputer(playerCount = 4)
         screen = Screen.LOBBY
     }
 
-    fun configureVsComputer(playerCount: Int, teamMode: Boolean = false) {
+    fun configureVsComputer(playerCount: Int) {
         if (lobbyFlavor != LobbyFlavor.VS_COMPUTER) return
         swapSelection = null
-        val effectiveCount = if (teamMode) 4 else playerCount.coerceIn(2, 4)
-        rules = rules.copy(
-            teamPlay = teamMode,
-            partnerSharedControl = teamMode,
-            quickMode = false,
-            startWithOneOut = false,
-        )
+        isTeamLuduSession = false
+        val effectiveCount = playerCount.coerceIn(2, 4)
+        rules = RuleSet.standardLudo(standardTurnTimerSeconds)
         prefs.rules = rules
+        val profileDisplayName = playerName.trim().ifBlank { str(R.string.default_player_name) }
         seats = when (effectiveCount) {
             2 -> listOf(
-                Seat(PlayerColor.RED, playerName, SeatType.LOCAL, HOST_ID, playerAvatar, isProfile = true),
+                Seat(PlayerColor.RED, profileDisplayName, SeatType.LOCAL, HOST_ID, playerAvatar, isProfile = true),
                 Seat(PlayerColor.GREEN),
                 aiSeat(PlayerColor.YELLOW, 1),
                 Seat(PlayerColor.BLUE),
             )
             3 -> listOf(
-                Seat(PlayerColor.RED, playerName, SeatType.LOCAL, HOST_ID, playerAvatar, isProfile = true),
+                Seat(PlayerColor.RED, profileDisplayName, SeatType.LOCAL, HOST_ID, playerAvatar, isProfile = true),
                 aiSeat(PlayerColor.GREEN, 1),
                 aiSeat(PlayerColor.YELLOW, 2),
                 Seat(PlayerColor.BLUE),
             )
             else -> listOf(
-                Seat(PlayerColor.RED, playerName, SeatType.LOCAL, HOST_ID, playerAvatar, isProfile = true),
+                Seat(PlayerColor.RED, profileDisplayName, SeatType.LOCAL, HOST_ID, playerAvatar, isProfile = true),
                 aiSeat(PlayerColor.GREEN, 1),
                 aiSeat(PlayerColor.YELLOW, 2),
                 aiSeat(PlayerColor.BLUE, 3),
@@ -650,43 +678,41 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Mode 2: "বন্ধুদের সাথে খেলুন" — Strictly human players on the same device (2, 3, 4 solo OR 2v2 Team!). Zero Computer (AI)!
+     * Mode 2: "বন্ধুদের সাথে খেলুন" — Pure Standard Classic Ludo for 2, 3, or 4 human players on the same device (zero regional rules).
      */
     fun startPassAndPlay() {
         leave()
         mode = Mode.LOCAL
+        isTeamLuduSession = false
         lobbyFlavor = LobbyFlavor.PASS_AND_PLAY
-        configurePassAndPlay(humanCount = 2, teamMode = false)
+        configurePassAndPlay(humanCount = 2)
         screen = Screen.LOBBY
     }
 
-    fun configurePassAndPlay(humanCount: Int, teamMode: Boolean = false) {
+    fun configurePassAndPlay(humanCount: Int) {
         if (lobbyFlavor != LobbyFlavor.PASS_AND_PLAY) return
         swapSelection = null
-        val count = if (teamMode) 4 else humanCount.coerceIn(2, 4)
-        rules = rules.copy(
-            teamPlay = teamMode,
-            partnerSharedControl = teamMode,
-            quickMode = false,
-            startWithOneOut = false,
-        )
+        isTeamLuduSession = false
+        val count = humanCount.coerceIn(2, 4)
+        rules = RuleSet.standardLudo(standardTurnTimerSeconds)
         prefs.rules = rules
         val pLabel = str(R.string.player)
+        val profileDisplayName = playerName.trim().ifBlank { str(R.string.default_player_name) }
         seats = when (count) {
             2 -> listOf(
-                Seat(PlayerColor.RED, playerName, SeatType.LOCAL, HOST_ID, playerAvatar, isProfile = true),
+                Seat(PlayerColor.RED, profileDisplayName, SeatType.LOCAL, HOST_ID, playerAvatar, isProfile = true),
                 Seat(PlayerColor.GREEN),
                 Seat(PlayerColor.YELLOW, "$pLabel 2", SeatType.LOCAL, HOST_ID, "🔥", isProfile = false),
                 Seat(PlayerColor.BLUE),
             )
             3 -> listOf(
-                Seat(PlayerColor.RED, playerName, SeatType.LOCAL, HOST_ID, playerAvatar, isProfile = true),
+                Seat(PlayerColor.RED, profileDisplayName, SeatType.LOCAL, HOST_ID, playerAvatar, isProfile = true),
                 Seat(PlayerColor.GREEN, "$pLabel 2", SeatType.LOCAL, HOST_ID, "🌟", isProfile = false),
                 Seat(PlayerColor.YELLOW, "$pLabel 3", SeatType.LOCAL, HOST_ID, "🔥", isProfile = false),
                 Seat(PlayerColor.BLUE),
             )
             else -> listOf(
-                Seat(PlayerColor.RED, playerName, SeatType.LOCAL, HOST_ID, playerAvatar, isProfile = true),
+                Seat(PlayerColor.RED, profileDisplayName, SeatType.LOCAL, HOST_ID, playerAvatar, isProfile = true),
                 Seat(PlayerColor.GREEN, "$pLabel 2", SeatType.LOCAL, HOST_ID, "🌟", isProfile = false),
                 Seat(PlayerColor.YELLOW, "$pLabel 3", SeatType.LOCAL, HOST_ID, "🔥", isProfile = false),
                 Seat(PlayerColor.BLUE, "$pLabel 4", SeatType.LOCAL, HOST_ID, "💎", isProfile = false),
@@ -694,45 +720,34 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Pre-configures 2v2 Team Ludo rules before hosting Wi-Fi / Hotspot or Bluetooth Team Ludo rooms. */
-    fun prepareTeamMultiplayerRules() {
-        rules = rules.copy(
-            teamPlay = true,
-            partnerSharedControl = true,
-            quickMode = false,
-            startWithOneOut = false,
-        )
+    /** Pre-configures pure Standard Classic Ludo rules for normal Wi-Fi / Hotspot or Bluetooth multiplayer. */
+    fun prepareStandardMultiplayerRules() {
+        isTeamLuduSession = false
+        rules = RuleSet.standardLudo(standardTurnTimerSeconds)
         prefs.rules = rules
     }
 
-    /** Toggles Solo vs 2v2 Team Ludo inside a Wi-Fi or Bluetooth Host Lobby. */
-    fun setMultiplayerTeamPlay(teamEnabled: Boolean) {
-        if (mode == Mode.CLIENT) return
-        updateRules(
-            rules.copy(
-                teamPlay = teamEnabled,
-                partnerSharedControl = if (teamEnabled) true else false,
-            ),
-        )
+    /** Pre-configures Regional 2v2 Team Ludo rules exclusively when entering from the Team Ludo (2v2) card. */
+    fun prepareTeamMultiplayerRules() {
+        isTeamLuduSession = true
+        rules = teamRules.copy(teamPlay = true)
+        prefs.rules = rules
     }
 
     /**
-     * Mode 3: "টিম লুডু (২ বনাম ২)" — Dedicated 4-human-player 2v2 Partnership mode (Red+Yellow vs Green+Blue). Zero AI!
+     * Mode 3: "টিম লুডু (২ বনাম ২)" — Exclusive home of Bangla Regional 2v2 Partnership rules (Red+Yellow vs Green+Blue).
      */
     fun startBanglaTeam() {
         leave()
         mode = Mode.LOCAL
+        isTeamLuduSession = true
         lobbyFlavor = LobbyFlavor.TEAM_2V2
-        rules = rules.copy(
-            teamPlay = true,
-            partnerSharedControl = true,
-            quickMode = false,
-            startWithOneOut = false,
-        )
+        rules = teamRules.copy(teamPlay = true)
         prefs.rules = rules
         val pLabel = str(R.string.player)
+        val profileDisplayName = playerName.trim().ifBlank { str(R.string.default_player_name) }
         seats = listOf(
-            Seat(PlayerColor.RED, playerName, SeatType.LOCAL, HOST_ID, playerAvatar, isProfile = true),
+            Seat(PlayerColor.RED, profileDisplayName, SeatType.LOCAL, HOST_ID, playerAvatar, isProfile = true),
             Seat(PlayerColor.GREEN, "$pLabel 2", SeatType.LOCAL, HOST_ID, "🌟", isProfile = false),
             Seat(PlayerColor.YELLOW, "$pLabel 3", SeatType.LOCAL, HOST_ID, "🔥", isProfile = false),
             Seat(PlayerColor.BLUE, "$pLabel 4", SeatType.LOCAL, HOST_ID, "💎", isProfile = false),
@@ -744,13 +759,14 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         val saved = savedMatch ?: return
         leave()
         mode = Mode.LOCAL
+        isTeamLuduSession = saved.rules.teamPlay
         lobbyFlavor = when {
             saved.seats.any { it.type == SeatType.AI } -> LobbyFlavor.VS_COMPUTER
             saved.rules.teamPlay -> LobbyFlavor.TEAM_2V2
             else -> LobbyFlavor.PASS_AND_PLAY
         }
-        rules = saved.rules
-        engine = GameEngine(saved.rules)
+        rules = if (saved.rules.teamPlay) saved.rules else RuleSet.standardLudo(saved.rules.turnTimerSeconds)
+        engine = GameEngine(rules)
         gameSeats = saved.seats
         game = saved.state
         matchStatsRecorded = saved.state.phase == Phase.OVER
@@ -1277,8 +1293,12 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun startHosting(kind: TransportKind) {
+        val teamSession = isTeamLuduSession
         clearHostRecoveryState()
         leave(preserveReconnect = false, wipeDiskSession = true)
+        isTeamLuduSession = teamSession
+        rules = if (teamSession) teamRules.copy(teamPlay = true) else RuleSet.standardLudo(standardTurnTimerSeconds)
+        prefs.rules = rules
         mode = Mode.HOST
         lobbyFlavor = LobbyFlavor.MULTIPLAYER
         transportKind = kind
@@ -1287,8 +1307,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         sessionRegistry = HostSessionRegistry(roomPin = roomPin)
         activeHostRoomId = sessionRegistry.roomId
         connectedPlayers = emptyList()
+        val profileDisplayName = playerName.trim().ifBlank { str(R.string.default_player_name) }
         seats = listOf(
-            Seat(PlayerColor.RED, playerName, SeatType.LOCAL, HOST_ID, playerAvatar, isProfile = true),
+            Seat(PlayerColor.RED, profileDisplayName, SeatType.LOCAL, HOST_ID, playerAvatar, isProfile = true),
             Seat(PlayerColor.GREEN),
             Seat(PlayerColor.YELLOW),
             Seat(PlayerColor.BLUE),
@@ -1350,8 +1371,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
 
-        rules = snap.rules
-        engine = GameEngine(snap.rules)
+        isTeamLuduSession = snap.rules.teamPlay
+        rules = if (snap.rules.teamPlay) snap.rules else RuleSet.standardLudo(snap.rules.turnTimerSeconds)
+        engine = GameEngine(rules)
         seats = snap.lobbySeats
         gameSeats = restoredGameSeats
         game = snap.gameState
@@ -1873,6 +1895,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 connecting = false
                 seats = msg.seats
+                isTeamLuduSession = msg.rules.teamPlay
                 rules = msg.rules
                 if (screen == Screen.JOIN || screen == Screen.GAME) screen = Screen.LOBBY
             }
@@ -1885,6 +1908,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                     return
                 }
                 connecting = false
+                isTeamLuduSession = msg.rules.teamPlay
                 rules = msg.rules
                 engine = GameEngine(msg.rules)
                 gameSeats = msg.seats
@@ -2067,7 +2091,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         }
         game = null
         gameSeats = emptyList()
-        if (mode == Mode.CLIENT) rules = prefs.rules
+        isTeamLuduSession = false
+        rules = RuleSet.standardLudo(standardTurnTimerSeconds)
         mode = Mode.LOCAL
         myClientId = HOST_ID
         screen = targetScreen

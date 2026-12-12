@@ -307,4 +307,18 @@
     <string name="update_popup_subtitle">Version v%1$s is ready to download &amp; install</string>
     <string name="update_popup_now_btn">Update Now</string>
     <string name="update_popup_later_btn">Later</string>
+
+    <!-- Phase 2.5: Mandatory Name Onboarding, Compact Top-Right Circular Profile & Standard Ludo Defaults -->
+    <string name="onboarding_title">Welcome! Enter Your Name</string>
+    <string name="onboarding_subtitle">Entering your player name is required to start</string>
+    <string name="onboarding_name_hint">Type your name here</string>
+    <string name="onboarding_name_error">Please enter your name to continue</string>
+    <string name="onboarding_continue_btn">Save &amp; Enter Game</string>
+    <string name="profile_popup_title">Player Profile</string>
+    <string name="profile_view_all_stats">View Full Match Records</string>
+    <string name="profile_close_btn">Done</string>
+    <string name="standard_rules_card_title">Standard Ludo Rules (All Regular Modes)</string>
+    <string name="standard_rules_summary">• Roll a 6 to release a token from home yard and earn a bonus roll.\n• Rolling three 6s in a row forfeits that turn.\n• Coloured start squares and star (★) squares are safe sanctuaries.\n• Capturing an opponent token or reaching home grants a bonus roll.\n• An exact roll is required to enter the centre finish triangle.</string>
+    <string name="team_2v2_only_rules_title">Team Ludo (2v2) — Regional Rules</string>
+    <string name="team_2v2_only_rules_note">These regional rules apply exclusively to \"Team Ludo (2v2)\". All other modes use standard classic Ludo rules.</string>
 </resources>
