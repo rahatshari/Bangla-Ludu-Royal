@@ -5,7 +5,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
-fun computeVersionCodeFromName(verName: String, fallback: Int = 20600): Int {
+fun computeVersionCodeFromName(verName: String, fallback: Int = 20700): Int {
     val parts = verName.trim().removePrefix("v").removePrefix("V")
         .split('.', '-', '_')
         .mapNotNull { it.toIntOrNull() }
@@ -17,8 +17,8 @@ fun computeVersionCodeFromName(verName: String, fallback: Int = 20600): Int {
 }
 
 val rawReleaseTag = (project.findProperty("releaseTag") as? String)?.trim().orEmpty()
-val resolvedVersionName = rawReleaseTag.removePrefix("v").removePrefix("V").ifBlank { "2.6.0" }
-val resolvedVersionCode = computeVersionCodeFromName(resolvedVersionName, fallback = 20600)
+val resolvedVersionName = rawReleaseTag.removePrefix("v").removePrefix("V").ifBlank { "2.7.0" }
+val resolvedVersionCode = computeVersionCodeFromName(resolvedVersionName, fallback = 20700)
 
 android {
     namespace = "com.ludu.game"

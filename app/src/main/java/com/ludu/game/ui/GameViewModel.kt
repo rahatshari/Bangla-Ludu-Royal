@@ -639,14 +639,17 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Mode 1: "কম্পিউটারের সাথে খেলুন" — Pure Standard Classic Ludo against Computer (AI) opponents (zero regional rules).
+     * Mode 1: "কম্পিউটারের সাথে খেলুন" — Play against Computer (AI) opponents with
+     * Classic/Arrow/Blitz/Master variations, 2P/3P/4P selection, color picker, and optional Team Up (2v2).
      */
     fun startVsComputer() {
         leave()
         mode = Mode.LOCAL
         isTeamLuduSession = false
         lobbyFlavor = LobbyFlavor.VS_COMPUTER
-        configureVsComputer(playerCount = 4)
+        offlineVariation = OfflineVariation.CLASSIC
+        offlineTeamUp = false
+        configureVsComputer(playerCount = 2)
         screen = Screen.LOBBY
     }
 
@@ -655,9 +658,12 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         swapSelection = null
         isTeamLuduSession = false
         val effectiveCount = playerCount.coerceIn(2, 4)
-        rules = RuleSet.standardLudo(standardTurnTimerSeconds)
+        if (effectiveCount < 4) offlineTeamUp = false
+        rules = RuleSet.forOfflineVariation(offlineVariation, offlineTeamUp, standardTurnTimerSeconds)
         prefs.rules = rules
-        val profileDisplayName = playerName.trim().ifBlank { str(R.string.default_player_name) }
+        val profileDisplayName = seats.firstOrNull { it.type == SeatType.LOCAL }
+            ?.name?.takeIf { it.isNotBlank() }
+            ?: playerName.trim().ifBlank { str(R.string.default_player_name) }
         seats = when (effectiveCount) {
             2 -> listOf(
                 Seat(PlayerColor.RED, profileDisplayName, SeatType.LOCAL, HOST_ID, playerAvatar, isProfile = true),
@@ -696,17 +702,18 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun selectOfflineVariation(variation: OfflineVariation) {
-        if (lobbyFlavor != LobbyFlavor.PASS_AND_PLAY) return
+        if (lobbyFlavor != LobbyFlavor.PASS_AND_PLAY && lobbyFlavor != LobbyFlavor.VS_COMPUTER) return
         offlineVariation = variation
         rules = RuleSet.forOfflineVariation(offlineVariation, offlineTeamUp, standardTurnTimerSeconds)
         prefs.rules = rules
     }
 
     fun updateOfflineTeamUp(enabled: Boolean) {
-        if (lobbyFlavor != LobbyFlavor.PASS_AND_PLAY) return
+        if (lobbyFlavor != LobbyFlavor.PASS_AND_PLAY && lobbyFlavor != LobbyFlavor.VS_COMPUTER) return
         offlineTeamUp = enabled
         if (enabled && seats.count { it.type != SeatType.EMPTY } < 4) {
-            configurePassAndPlay(humanCount = 4)
+            if (lobbyFlavor == LobbyFlavor.VS_COMPUTER) configureVsComputer(playerCount = 4)
+            else configurePassAndPlay(humanCount = 4)
         } else {
             rules = RuleSet.forOfflineVariation(offlineVariation, offlineTeamUp, standardTurnTimerSeconds)
             prefs.rules = rules
@@ -774,8 +781,43 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     /** Pre-configures pure Standard Classic Ludo rules for normal Wi-Fi / Hotspot or Bluetooth multiplayer. */
     fun prepareStandardMultiplayerRules() {
         isTeamLuduSession = false
+        offlineVariation = OfflineVariation.CLASSIC
+        offlineTeamUp = false
         rules = RuleSet.standardLudo(standardTurnTimerSeconds)
         prefs.rules = rules
+    }
+
+    /** Host switches between normal Standard Ludo and regional Team Ludo (2v2) inside Wi-Fi / Bluetooth lobby. */
+    fun selectMultiplayerTeamLudu(enabled: Boolean) {
+        if (mode != Mode.HOST) return
+        isTeamLuduSession = enabled
+        if (enabled) {
+            offlineTeamUp = false
+            rules = teamRules.copy(teamPlay = true)
+        } else {
+            rules = RuleSet.forOfflineVariation(offlineVariation, offlineTeamUp, standardTurnTimerSeconds)
+        }
+        prefs.rules = rules
+        broadcastLobby()
+    }
+
+    /** Host selects Classic / Arrow / Blitz / Master variation in normal Wi-Fi or Bluetooth lobby. */
+    fun selectMultiplayerVariation(variation: OfflineVariation) {
+        if (mode != Mode.HOST) return
+        isTeamLuduSession = false
+        offlineVariation = variation
+        rules = RuleSet.forOfflineVariation(variation, offlineTeamUp, standardTurnTimerSeconds)
+        prefs.rules = rules
+        broadcastLobby()
+    }
+
+    /** Host toggles optional Team Up (2v2) mode in normal Wi-Fi or Bluetooth lobby. */
+    fun updateMultiplayerTeamUp(enabled: Boolean) {
+        if (mode != Mode.HOST || isTeamLuduSession) return
+        offlineTeamUp = enabled
+        rules = RuleSet.forOfflineVariation(offlineVariation, offlineTeamUp, standardTurnTimerSeconds)
+        prefs.rules = rules
+        broadcastLobby()
     }
 
     /** Pre-configures Regional 2v2 Team Ludo rules exclusively when entering from the Team Ludo (2v2) card. */
@@ -1049,7 +1091,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         val g = game ?: return
         if (g.phase != Phase.ROLL) return
         undoController.clear()
-        setState(engine.roll(g, engine.rollDice()))
+        setState(engine.roll(g, engine.rollDice(g)))
     }
 
     private fun applyMove(choice: MoveChoice, byHuman: Boolean = false) {
@@ -1951,7 +1993,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 connecting = false
                 seats = msg.seats
-                isTeamLuduSession = msg.rules.teamPlay
+                isTeamLuduSession = msg.rules.teamPlay && (msg.rules.customRules.isNotEmpty() || msg.rules.releaseValues != setOf(6))
                 rules = msg.rules
                 if (screen == Screen.JOIN || screen == Screen.GAME) screen = Screen.LOBBY
             }

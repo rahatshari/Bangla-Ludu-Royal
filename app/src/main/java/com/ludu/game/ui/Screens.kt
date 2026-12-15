@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -436,7 +437,7 @@ fun HomeScreen(
                 textOutlineColor = Color(0xFF052E16),
                 badgeText = "2v2".toLocalizedDigits(bengaliDigits),
                 horizontalLayout = true,
-                onClick = { activeModal = HomeHubModal.TEAM_2V2 },
+                onClick = vm::startBanglaTeam,
                 modifier = Modifier.fillMaxWidth(),
             )
 
@@ -1080,6 +1081,7 @@ private fun PassAndPlaySetupScreen(
     vm: GameViewModel,
     onBackRequest: () -> Unit,
 ) {
+    val isVsComputer = vm.lobbyFlavor == LobbyFlavor.VS_COMPUTER
     val activeSeats = vm.seats.filter { it.type != SeatType.EMPTY }
     val activeCount = activeSeats.size
     val variationDescRes = when (vm.offlineVariation) {
@@ -1088,9 +1090,16 @@ private fun PassAndPlaySetupScreen(
         OfflineVariation.BLITZ -> R.string.variation_blitz_desc
         OfflineVariation.MASTER -> R.string.variation_master_desc
     }
+    fun selectPlayerCount(count: Int) {
+        if (isVsComputer) vm.configureVsComputer(playerCount = count)
+        else vm.configurePassAndPlay(humanCount = count)
+    }
 
     ScreenScaffold(
-        title = stringResource(R.string.friends_local_lobby_title),
+        title = stringResource(
+            if (isVsComputer) R.string.vs_computer_lobby_title
+            else R.string.friends_local_lobby_title,
+        ),
         onBack = onBackRequest,
     ) {
         Column(
@@ -1189,7 +1198,7 @@ private fun PassAndPlaySetupScreen(
                                 horizontalArrangement = Arrangement.spacedBy(7.dp),
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(10.dp))
-                                    .clickable { vm.configurePassAndPlay(humanCount = count) }
+                                    .clickable { selectPlayerCount(count) }
                                     .padding(horizontal = 4.dp, vertical = 2.dp),
                             ) {
                                 OutlinedGameText(
@@ -1200,7 +1209,7 @@ private fun PassAndPlaySetupScreen(
                                 )
                                 RoyalSquareCheckbox(
                                     checked = activeCount == count,
-                                    onClick = { vm.configurePassAndPlay(humanCount = count) },
+                                    onClick = { selectPlayerCount(count) },
                                 )
                             }
                         }
@@ -1216,9 +1225,10 @@ private fun PassAndPlaySetupScreen(
                     )
                     Spacer(Modifier.height(10.dp))
 
-                    // Editable Player Rows (Color Token + Name Input)
+                    // Player Rows (Color Token + Name Input for human / AI badge for Computer)
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         activeSeats.forEachIndexed { idx, seat ->
+                            val isAiSeat = seat.type == SeatType.AI
                             Row(
                                 Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -1233,30 +1243,58 @@ private fun PassAndPlaySetupScreen(
                                         .weight(1f)
                                         .height(44.dp)
                                         .clip(RoundedCornerShape(12.dp))
-                                        .background(Color(0xFF071638))
+                                        .background(if (isAiSeat) Color(0xFF0A1D47) else Color(0xFF071638))
                                         .border(1.4.dp, seat.color.ui.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
                                         .padding(horizontal = 14.dp),
                                     contentAlignment = Alignment.CenterStart,
                                 ) {
-                                    if (seat.name.isEmpty()) {
-                                        Text(
-                                            text = "${stringResource(R.string.player)} ${idx + 1}",
-                                            color = Color.White.copy(alpha = 0.45f),
-                                            fontSize = 15.sp,
+                                    if (isAiSeat) {
+                                        Row(
+                                            Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Text(
+                                                text = "🤖 ${seat.name}",
+                                                color = Color(0xFFE0F2FE),
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            Text(
+                                                text = "AI",
+                                                color = LudoColors.GoldLight,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(Color(0xFF1E3A8A))
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                    } else {
+                                        if (seat.name.isEmpty()) {
+                                            Text(
+                                                text = "${stringResource(R.string.player)} ${idx + 1}",
+                                                color = Color.White.copy(alpha = 0.45f),
+                                                fontSize = 15.sp,
+                                            )
+                                        }
+                                        BasicTextField(
+                                            value = seat.name,
+                                            onValueChange = { vm.updateSeatName(seat.color, it) },
+                                            singleLine = true,
+                                            textStyle = TextStyle(
+                                                color = Color.White,
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                            ),
+                                            cursorBrush = SolidColor(LudoColors.GoldLight),
+                                            modifier = Modifier.fillMaxWidth(),
                                         )
                                     }
-                                    BasicTextField(
-                                        value = seat.name,
-                                        onValueChange = { vm.updateSeatName(seat.color, it) },
-                                        singleLine = true,
-                                        textStyle = TextStyle(
-                                            color = Color.White,
-                                            fontSize = 15.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                        ),
-                                        cursorBrush = SolidColor(LudoColors.GoldLight),
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
                                 }
                                 if (vm.offlineTeamUp) {
                                     val isTeamA = seat.color == PlayerColor.RED || seat.color == PlayerColor.YELLOW
@@ -1467,7 +1505,7 @@ private fun ColorTokenBadge3D(
 
 @Composable
 fun LobbyScreen(vm: GameViewModel, onBackRequest: () -> Unit = vm::goHome) {
-    if (vm.mode == Mode.LOCAL && vm.lobbyFlavor == LobbyFlavor.PASS_AND_PLAY) {
+    if (vm.mode == Mode.LOCAL && (vm.lobbyFlavor == LobbyFlavor.PASS_AND_PLAY || vm.lobbyFlavor == LobbyFlavor.VS_COMPUTER)) {
         PassAndPlaySetupScreen(vm = vm, onBackRequest = onBackRequest)
         return
     }
@@ -1481,6 +1519,7 @@ fun LobbyScreen(vm: GameViewModel, onBackRequest: () -> Unit = vm::goHome) {
     }
 
     val activeCount = vm.seats.count { it.type != SeatType.EMPTY }
+    var showTeamRulesDialog by rememberSaveable { mutableStateOf(false) }
 
     ScreenScaffold(title, onBack = onBackRequest) {
         Column(
@@ -1662,26 +1701,62 @@ fun LobbyScreen(vm: GameViewModel, onBackRequest: () -> Unit = vm::goHome) {
                             TeamLinkBadge(PlayerColor.RED, stringResource(R.string.team_a), highlighted = true)
                             TeamLinkBadge(PlayerColor.GREEN, stringResource(R.string.team_b), highlighted = true)
                         }
+                        Spacer(Modifier.height(10.dp))
+                        Glossy3DButton(
+                            text = stringResource(R.string.team_ludu_rules_btn),
+                            onClick = { showTeamRulesDialog = true },
+                            modifier = Modifier.fillMaxWidth(),
+                            topColor = Color(0xFFF59E0B),
+                            bottomColor = Color(0xFFD97706),
+                            lipColor = Color(0xFF92400E),
+                            borderColor = Color(0xFFFDE68A),
+                            textOutlineColor = Color(0xFF451A03),
+                            height = 44.dp,
+                            fontSize = 14.sp,
+                        )
                     }
                 }
 
                 vm.mode != Mode.LOCAL -> {
-                    // Wi-Fi / Bluetooth: mode is fixed by the entry point (normal card = classic
-                    // rules, Team Ludo card = 2v2 regional rules). Read-only indicator only.
+                    val isHost = vm.mode == Mode.HOST
+                    val currentVar = vm.rules.detectVariation()
+                    val varDescRes = when (currentVar) {
+                        OfflineVariation.CLASSIC -> R.string.variation_classic_desc
+                        OfflineVariation.ARROW -> R.string.variation_arrow_desc
+                        OfflineVariation.BLITZ -> R.string.variation_blitz_desc
+                        OfflineVariation.MASTER -> R.string.variation_master_desc
+                    }
                     Royal3DPanel(
                         modifier = Modifier.fillMaxWidth(),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                     ) {
-                        OutlinedGameText(
-                            text = stringResource(
-                                if (vm.rules.teamPlay) R.string.multiplayer_mode_team
-                                else R.string.multiplayer_mode_solo,
-                            ),
-                            fontSize = 13.5.sp,
-                            fillColor = Color(0xFFFFF59D),
-                            textAlign = TextAlign.Start,
-                        )
-                        if (vm.rules.teamPlay) {
+                        // Top mode switcher right inside Wi-Fi / Bluetooth: Standard Ludo vs Team Ludo
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Royal3DChip(
+                                label = stringResource(R.string.mp_tab_standard),
+                                selected = !vm.isTeamLuduSession,
+                                enabled = isHost,
+                                onClick = { vm.selectMultiplayerTeamLudu(false) },
+                            )
+                            Royal3DChip(
+                                label = stringResource(R.string.mp_tab_team_ludu),
+                                selected = vm.isTeamLuduSession,
+                                enabled = isHost,
+                                onClick = { vm.selectMultiplayerTeamLudu(true) },
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+
+                        if (vm.isTeamLuduSession) {
+                            OutlinedGameText(
+                                text = stringResource(R.string.team_2v2_only_rules_title),
+                                fontSize = 13.5.sp,
+                                fillColor = Color(0xFFFFF59D),
+                                textAlign = TextAlign.Start,
+                            )
                             Spacer(Modifier.height(8.dp))
                             Row(
                                 Modifier.fillMaxWidth(),
@@ -1689,6 +1764,89 @@ fun LobbyScreen(vm: GameViewModel, onBackRequest: () -> Unit = vm::goHome) {
                             ) {
                                 TeamLinkBadge(PlayerColor.RED, stringResource(R.string.team_a), highlighted = true)
                                 TeamLinkBadge(PlayerColor.GREEN, stringResource(R.string.team_b), highlighted = true)
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            Glossy3DButton(
+                                text = stringResource(R.string.team_ludu_rules_btn),
+                                onClick = { showTeamRulesDialog = true },
+                                modifier = Modifier.fillMaxWidth(),
+                                topColor = Color(0xFFF59E0B),
+                                bottomColor = Color(0xFFD97706),
+                                lipColor = Color(0xFF92400E),
+                                borderColor = Color(0xFFFDE68A),
+                                textOutlineColor = Color(0xFF451A03),
+                                height = 44.dp,
+                                fontSize = 14.sp,
+                            )
+                        } else {
+                            OutlinedGameText(
+                                text = stringResource(R.string.select_variation),
+                                fontSize = 14.sp,
+                                fillColor = Color(0xFFFFF59D),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                verticalAlignment = Alignment.Top,
+                            ) {
+                                listOf(
+                                    OfflineVariation.CLASSIC to R.string.variation_classic,
+                                    OfflineVariation.ARROW to R.string.variation_arrow,
+                                    OfflineVariation.BLITZ to R.string.variation_blitz,
+                                    OfflineVariation.MASTER to R.string.variation_master,
+                                ).forEach { (variation, labelRes) ->
+                                    VariationBadge3D(
+                                        variation = variation,
+                                        label = stringResource(labelRes),
+                                        selected = currentVar == variation,
+                                        onClick = { if (isHost) vm.selectMultiplayerVariation(variation) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = stringResource(varDescRes),
+                                color = Color(0xFFBAE6FD),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable(enabled = isHost) { vm.updateMultiplayerTeamUp(!vm.rules.teamPlay) }
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                OutlinedGameText(
+                                    text = stringResource(R.string.play_team_up_mode),
+                                    fontSize = 14.sp,
+                                    fillColor = Color.White,
+                                    outlineWidthPx = 3.5f,
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                RoyalSquareCheckbox(
+                                    checked = vm.rules.teamPlay,
+                                    onClick = { if (isHost) vm.updateMultiplayerTeamUp(!vm.rules.teamPlay) },
+                                    size = 28.dp,
+                                )
+                            }
+                            if (vm.rules.teamPlay) {
+                                Spacer(Modifier.height(8.dp))
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    TeamLinkBadge(PlayerColor.RED, stringResource(R.string.team_a), highlighted = true)
+                                    TeamLinkBadge(PlayerColor.GREEN, stringResource(R.string.team_b), highlighted = true)
+                                }
                             }
                         }
                     }
@@ -1759,6 +1917,130 @@ fun LobbyScreen(vm: GameViewModel, onBackRequest: () -> Unit = vm::goHome) {
                     textOutlineColor = Color(0xFF052E16),
                     height = 56.dp,
                     fontSize = 19.sp,
+                )
+            }
+        }
+    }
+
+    if (showTeamRulesDialog) {
+        TeamLuduRegionalRulesDialog(
+            vm = vm,
+            editable = vm.mode != Mode.CLIENT,
+            onDismiss = { showTeamRulesDialog = false },
+        )
+    }
+}
+
+/**
+ * Dedicated Regional Rules Dialog exclusively inside Team Ludo (2v2 — Local, Wi-Fi, or Bluetooth).
+ * Kept completely separate from standard Ludo rules so future regional rules can be toggled here cleanly.
+ */
+@Composable
+private fun TeamLuduRegionalRulesDialog(
+    vm: GameViewModel,
+    editable: Boolean,
+    onDismiss: () -> Unit,
+) {
+    val bengali = isBanglaLocale()
+    val r = if (!editable) vm.rules else vm.teamRules
+    fun set(f: (RuleSet) -> RuleSet) {
+        if (editable) vm.updateTeamRules(f(r))
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Royal3DPanel(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 580.dp),
+            borderColor = LudoColors.GoldLight,
+            contentPadding = PaddingValues(14.dp),
+        ) {
+            OutlinedGameText(
+                text = stringResource(R.string.team_2v2_only_rules_title),
+                fontSize = 15.5.sp,
+                fillColor = Color(0xFFFFF59D),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = stringResource(
+                    if (editable) R.string.team_2v2_only_rules_note else R.string.rules_readonly,
+                ),
+                color = Color(0xFFBAE6FD),
+                fontSize = 12.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(8.dp))
+            HorizontalDivider(color = Color.White.copy(alpha = 0.16f))
+
+            Column(
+                Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+                    .padding(vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                RuleSwitch3D(stringResource(R.string.rule_partner_shared), r.partnerSharedControl, editable) { v ->
+                    set { it.copy(partnerSharedControl = v) }
+                }
+                RegionalRules.all.forEach { hook ->
+                    RuleSwitch3D(if (bengali) hook.nameBn else hook.nameEn, hook.id in r.customRules, editable) { v ->
+                        set { it.copy(customRules = if (v) it.customRules + hook.id else it.customRules - hook.id) }
+                    }
+                }
+                HorizontalDivider(color = Color.White.copy(alpha = 0.14f), modifier = Modifier.padding(vertical = 4.dp))
+                Text(stringResource(R.string.rule_release), fontWeight = FontWeight.Bold, color = Color(0xFFBAE6FD), fontSize = 13.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 4.dp)) {
+                    (1..6).forEach { v ->
+                        Royal3DChip(
+                            label = v.formatLocalized(bengali),
+                            selected = v in r.releaseValues,
+                            enabled = editable,
+                            onClick = {
+                                set {
+                                    val s = if (v in it.releaseValues) it.releaseValues - v else it.releaseValues + v
+                                    if (s.isEmpty()) it else it.copy(releaseValues = s)
+                                }
+                            },
+                        )
+                    }
+                }
+                RuleSwitch3D(stringResource(R.string.rule_six_extra), r.sixGivesExtraTurn, editable) { v -> set { it.copy(sixGivesExtraTurn = v) } }
+                RuleSwitch3D(stringResource(R.string.rule_capture_extra), r.captureGivesExtraTurn, editable) { v -> set { it.copy(captureGivesExtraTurn = v) } }
+                RuleSwitch3D(stringResource(R.string.rule_home_extra), r.homeGivesExtraTurn, editable) { v -> set { it.copy(homeGivesExtraTurn = v) } }
+                RuleSwitch3D(stringResource(R.string.rule_safe), r.safeSquares, editable) { v -> set { it.copy(safeSquares = v) } }
+                RuleSwitch3D(stringResource(R.string.rule_star_safe), r.starSquaresSafe, editable && r.safeSquares) { v -> set { it.copy(starSquaresSafe = v) } }
+                RuleSwitch3D(stringResource(R.string.rule_blockade), r.blockadeEnabled, editable) { v -> set { it.copy(blockadeEnabled = v) } }
+                RuleSwitch3D(stringResource(R.string.rule_double_safe), r.doubleIsSafe, editable) { v -> set { it.copy(doubleIsSafe = v) } }
+                RuleSwitch3D(stringResource(R.string.rule_must_capture), r.mustCaptureToEnterHome, editable) { v -> set { it.copy(mustCaptureToEnterHome = v) } }
+                RuleSwitch3D(stringResource(R.string.rule_exact), r.exactRollToFinish, editable) { v -> set { it.copy(exactRollToFinish = v) } }
+                RuleSwitch3D(stringResource(R.string.rule_quick_mode), r.quickMode, editable) { v -> set { it.copy(quickMode = v) } }
+                RuleSwitch3D(stringResource(R.string.rule_start_one_out), r.startWithOneOut, editable) { v -> set { it.copy(startWithOneOut = v) } }
+            }
+
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (editable) {
+                    Glossy3DButton(
+                        text = stringResource(R.string.reset_defaults),
+                        onClick = vm::resetTeamRules,
+                        modifier = Modifier.weight(1f),
+                        topColor = Color(0xFFFB923C),
+                        bottomColor = Color(0xFFEA580C),
+                        lipColor = Color(0xFF9A3412),
+                        borderColor = Color(0xFFFED7AA),
+                        textOutlineColor = Color(0xFF431407),
+                        height = 44.dp,
+                        fontSize = 13.5.sp,
+                    )
+                }
+                Glossy3DButton(
+                    text = stringResource(R.string.profile_close_btn),
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                    height = 44.dp,
+                    fontSize = 14.sp,
                 )
             }
         }

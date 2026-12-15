@@ -336,4 +336,7 @@
     <string name="players_short_2p">২P</string>
     <string name="players_short_3p">৩P</string>
     <string name="players_short_4p">৪P</string>
+    <string name="team_ludu_rules_btn">⚙️ টিম লুডুর নিয়ম (আঞ্চলিক)</string>
+    <string name="mp_tab_standard">সাধারণ লুডু</string>
+    <string name="mp_tab_team_ludu">টিম লুডু</string>
 </resources>

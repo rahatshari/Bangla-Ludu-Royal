@@ -336,4 +336,7 @@
     <string name="players_short_2p">2P</string>
     <string name="players_short_3p">3P</string>
     <string name="players_short_4p">4P</string>
+    <string name="team_ludu_rules_btn">⚙️ Team Ludo Rules (Regional)</string>
+    <string name="mp_tab_standard">Standard Ludo</string>
+    <string name="mp_tab_team_ludu">Team Ludo</string>
 </resources>

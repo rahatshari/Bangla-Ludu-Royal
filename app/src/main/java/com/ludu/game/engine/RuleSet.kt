@@ -93,6 +93,14 @@ data class RuleSet(
     /** IDs of extra custom regional rules (see [RegionalRules]) that are switched on. */
     val customRules: Set<String> = emptySet(),
 ) {
+    /** Infers which standard variation this [RuleSet] corresponds to (for multiplayer lobby sync). */
+    fun detectVariation(): OfflineVariation = when {
+        arrowMode -> OfflineVariation.ARROW
+        quickMode -> OfflineVariation.BLITZ
+        mustCaptureToEnterHome -> OfflineVariation.MASTER
+        else -> OfflineVariation.CLASSIC
+    }
+
     companion object {
         /**
          * Pure standard classic Ludo rules used across all non-Team-2v2 modes

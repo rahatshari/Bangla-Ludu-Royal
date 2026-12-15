@@ -10,10 +10,12 @@ import kotlin.random.Random
 class GameEngine(
     val rules: RuleSet,
     private val hooks: List<RuleHook> = RegionalRules.hooksFor(rules),
+    private val fairDice: FairDiceEngine = FairDiceEngine(),
 ) {
 
     fun newGame(colors: List<PlayerColor>, names: List<String>): GameState {
         require(colors.size in 2..4) { "2-4 players required" }
+        fairDice.reset()
         val initialTokens = buildList {
             add(if (rules.startWithOneOut) 0 else Board.YARD)
             add(Board.YARD)
@@ -27,6 +29,9 @@ class GameEngine(
     }
 
     fun rollDice(random: Random = Random.Default): Int = random.nextInt(1, 7)
+
+    /** Modern balanced roll using [FairDiceEngine] (per-player shuffled bag + pity + streak smoothing). */
+    fun rollDice(state: GameState): Int = fairDice.roll(state, rules)
 
     // ------------------------------------------------------------------ team & board queries
 
