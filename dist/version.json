@@ -1,7 +1,7 @@
 {
-  "versionCode": 20500,
-  "versionName": "2.5.0",
+  "versionCode": 20501,
+  "versionName": "2.5.1",
   "apkUrl": "https://github.com/rahatshari/Bangla-Ludu-Royal/releases/latest/download/Bangla-Ludu-Royal.apk",
-  "notesBn": "v2.5.0: প্রথমবার ঢুকতে নাম দেওয়া বাধ্যতামূলক, হোমপেজের উপরে ডান কোনায় গোল প্রোফাইল (নিচে নাম) ও প্রোফাইল পপ-আপ, আঞ্চলিক নিয়ম এখন শুধু টিম লুডু (২ বনাম ২)-তে; বাকি সব মোডে সাধারণ লুডুর নিয়ম।",
-  "notesEn": "v2.5.0: Mandatory player name on first launch, compact top-right circular profile with popup, regional rules only in Team Ludo (2v2); all other modes use standard Ludo rules."
+  "notesBn": "v2.5.1: হোমপেজের লোগো একদম উপরে তোলা হয়েছে এবং লোগোতে ফ্লোটিং গুটি, ছক্কা, সোনালি ঝিলিক ও শিমার অ্যানিমেশন যোগ করা হয়েছে।",
+  "notesEn": "v2.5.1: Moved the home screen logo all the way to the top alongside the top-right profile avatar, and added smooth floating pawns, levitating dice, twinkling sparkles, and title shimmer animations."
 }

@@ -1,9 +1,16 @@
 package com.ludu.game.ui
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -40,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -52,6 +60,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.TextStyle
@@ -746,11 +755,40 @@ fun BanglaLuduRoyal3DLogo(
     mainLogoText: String,
     modifier: Modifier = Modifier,
 ) {
+    val infinite = rememberInfiniteTransition(label = "logo_royal_anim")
+    val wavePhase by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "logo_wave_phase",
+    )
+    val glowPulse by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2100, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "logo_glow_pulse",
+    )
+    val shimmerProgress by infinite.animateFloat(
+        initialValue = -0.6f,
+        targetValue = 1.6f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "logo_shimmer",
+    )
+
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // Custom 3D Canvas Illustration: 4 Glossy 3D Pawns + Isometric 3D Dice + Golden Crown
+        // Custom Animated 3D Canvas Illustration: 4 Floating Glossy Pawns + Levitating 3D Dice + Golden Sparkles
         Canvas(
             Modifier
                 .width(196.dp)
@@ -759,59 +797,95 @@ fun BanglaLuduRoyal3DLogo(
             val w = size.width
             val h = size.height
 
-            // Soft golden radial aura behind emblem
+            // Soft pulsing golden radial aura behind emblem
+            val auraRadius = w * (0.44f + 0.06f * glowPulse)
+            val auraAlpha = 0.24f + 0.22f * glowPulse
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(Color(0xFFFFD54F).copy(alpha = 0.34f), Color.Transparent),
-                    center = Offset(w * 0.5f, h * 0.58f),
-                    radius = w * 0.46f,
+                    colors = listOf(Color(0xFFFFD54F).copy(alpha = auraAlpha), Color.Transparent),
+                    center = Offset(w * 0.5f, h * 0.56f),
+                    radius = auraRadius,
                 ),
-                radius = w * 0.46f,
-                center = Offset(w * 0.5f, h * 0.58f),
+                radius = auraRadius,
+                center = Offset(w * 0.5f, h * 0.56f),
             )
 
-            // 4 Glossy 3D Pawns fanning out behind the 3D Dice (Green, Yellow, Red, Blue)
+            // 4 Glossy 3D Pawns gently floating & swaying with staggered wave phases
+            val p1 = sin(wavePhase.toDouble()).toFloat()
+            val p2 = sin(wavePhase.toDouble() + 1.1).toFloat()
+            val p3 = sin(wavePhase.toDouble() + 2.2).toFloat()
+            val p4 = sin(wavePhase.toDouble() + 3.3).toFloat()
+            val bobAmp = h * 0.045f
+
             drawIllustrated3DPawn(
-                baseCenter = Offset(w * 0.25f, h * 0.84f),
+                baseCenter = Offset(w * 0.25f, h * 0.84f + p1 * bobAmp),
                 height = h * 0.56f,
-                tiltDeg = -24f,
+                tiltDeg = -24f + p1 * 2.5f,
                 light = LudoColors.GreenLight,
                 main = LudoColors.Green,
                 dark = LudoColors.GreenDark,
             )
             drawIllustrated3DPawn(
-                baseCenter = Offset(w * 0.38f, h * 0.72f),
+                baseCenter = Offset(w * 0.38f, h * 0.72f + p2 * bobAmp),
                 height = h * 0.64f,
-                tiltDeg = -11f,
+                tiltDeg = -11f + p2 * 2.2f,
                 light = LudoColors.YellowLight,
                 main = LudoColors.Yellow,
                 dark = LudoColors.YellowDark,
             )
             drawIllustrated3DPawn(
-                baseCenter = Offset(w * 0.63f, h * 0.72f),
+                baseCenter = Offset(w * 0.63f, h * 0.72f + p3 * bobAmp),
                 height = h * 0.64f,
-                tiltDeg = 12f,
+                tiltDeg = 12f + p3 * 2.2f,
                 light = LudoColors.RedLight,
                 main = LudoColors.Red,
                 dark = LudoColors.RedDark,
             )
             drawIllustrated3DPawn(
-                baseCenter = Offset(w * 0.75f, h * 0.84f),
+                baseCenter = Offset(w * 0.75f, h * 0.84f + p4 * bobAmp),
                 height = h * 0.56f,
-                tiltDeg = 25f,
+                tiltDeg = 25f + p4 * 2.5f,
                 light = LudoColors.BlueLight,
                 main = LudoColors.Blue,
                 dark = LudoColors.BlueDark,
             )
 
-            // Center 3D Perspective White Dice Cube
-            drawIsometric3DDice(center = Offset(w * 0.50f, h * 0.62f), radius = h * 0.33f)
+            // Center 3D Perspective White Dice Cube with gentle levitation, tilt, and breathing scale
+            val diceFloatY = sin(wavePhase.toDouble() * 1.0 + 0.6).toFloat() * (h * 0.048f)
+            val diceTilt = cos(wavePhase.toDouble()).toFloat() * 3.2f
+            val diceScale = 0.98f + 0.045f * glowPulse
+            val diceCenter = Offset(w * 0.50f, h * 0.61f + diceFloatY)
+            rotate(degrees = diceTilt, pivot = diceCenter) {
+                scale(scale = diceScale, pivot = diceCenter) {
+                    drawIsometric3DDice(center = diceCenter, radius = h * 0.33f)
+                }
+            }
+
+            // Twinkling 4-point golden royal sparkles around the emblem
+            val sparkles = listOf(
+                Triple(Offset(w * 0.14f, h * 0.28f), 0.0f, h * 0.085f),
+                Triple(Offset(w * 0.86f, h * 0.25f), 1.7f, h * 0.09f),
+                Triple(Offset(w * 0.50f, h * 0.14f), 3.1f, h * 0.10f),
+                Triple(Offset(w * 0.20f, h * 0.64f), 4.4f, h * 0.065f),
+                Triple(Offset(w * 0.82f, h * 0.62f), 5.3f, h * 0.065f),
+            )
+            sparkles.forEach { (pos, phaseOffset, maxR) ->
+                val twinkle = ((sin(wavePhase.toDouble() * 2.0 + phaseOffset) + 1.0) * 0.5).toFloat()
+                val r = maxR * (0.35f + 0.65f * twinkle)
+                val alpha = 0.20f + 0.80f * twinkle
+                drawFourPointSparkle(center = pos, radius = r, alpha = alpha)
+            }
         }
 
         // Overlapping 3D Royal Ribbon & Beveled Gold Title Plaque
         Box(
             Modifier
                 .offset(y = (-10).dp)
+                .graphicsLayer {
+                    val s = 1f + 0.025f * glowPulse
+                    scaleX = s
+                    scaleY = s
+                }
                 .clip(RoundedCornerShape(50))
                 .background(Brush.horizontalGradient(listOf(Color(0xFFB91C1C), Color(0xFFEF4444), Color(0xFFB91C1C))))
                 .border(1.5.dp, LudoColors.GoldLight, RoundedCornerShape(50))
@@ -832,6 +906,25 @@ fun BanglaLuduRoyal3DLogo(
                 .shadow(8.dp, RoundedCornerShape(18.dp))
                 .clip(RoundedCornerShape(18.dp))
                 .background(Brush.verticalGradient(listOf(Color(0xFF3B0764), Color(0xFF1E1B4B))))
+                .drawWithContent {
+                    drawContent()
+                    // Subtle glossy golden shimmer sweep across the title plaque
+                    val sweepX = size.width * shimmerProgress
+                    val bandW = size.width * 0.34f
+                    drawRect(
+                        brush = Brush.linearGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                Color(0xFFFFF59D).copy(alpha = 0.26f),
+                                Color.White.copy(alpha = 0.34f),
+                                Color(0xFFFFF59D).copy(alpha = 0.22f),
+                                Color.Transparent,
+                            ),
+                            start = Offset(sweepX - bandW, 0f),
+                            end = Offset(sweepX + bandW, size.height),
+                        ),
+                    )
+                }
                 .border(2.5.dp, Color.White, RoundedCornerShape(18.dp))
                 .padding(horizontal = 18.dp, vertical = 4.dp),
         ) {
@@ -845,6 +938,27 @@ fun BanglaLuduRoyal3DLogo(
             )
         }
     }
+}
+
+private fun DrawScope.drawFourPointSparkle(
+    center: Offset,
+    radius: Float,
+    alpha: Float,
+) {
+    val inner = radius * 0.28f
+    val star = Path().apply {
+        moveTo(center.x, center.y - radius)
+        lineTo(center.x + inner, center.y - inner)
+        lineTo(center.x + radius, center.y)
+        lineTo(center.x + inner, center.y + inner)
+        lineTo(center.x, center.y + radius)
+        lineTo(center.x - inner, center.y + inner)
+        lineTo(center.x - radius, center.y)
+        lineTo(center.x - inner, center.y - inner)
+        close()
+    }
+    drawPath(star, color = Color(0xFFFFF59D).copy(alpha = alpha))
+    drawCircle(color = Color.White.copy(alpha = alpha), radius = inner * 0.65f, center = center)
 }
 
 private fun DrawScope.drawIllustrated3DPawn(

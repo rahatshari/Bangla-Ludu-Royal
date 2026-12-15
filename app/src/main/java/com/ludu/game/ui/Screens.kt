@@ -326,33 +326,29 @@ fun HomeScreen(
     var showProfilePopup by rememberSaveable { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(start = 12.dp, end = 12.dp, top = 8.dp),
-            horizontalArrangement = Arrangement.End,
-        ) {
-            CompactProfileAvatarButton(
-                playerName = vm.playerName,
-                playerAvatar = vm.playerAvatar,
-                onClick = { showProfilePopup = true },
-            )
-        }
-
         Column(
             Modifier
                 .weight(1f)
                 .widthIn(max = 600.dp)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 14.dp, vertical = 8.dp),
+                .padding(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            BanglaLuduRoyal3DLogo(
-                topRibbonText = stringResource(R.string.brand_title_top),
-                mainLogoText = stringResource(R.string.brand_title_main),
-            )
+            Box(Modifier.fillMaxWidth()) {
+                BanglaLuduRoyal3DLogo(
+                    topRibbonText = stringResource(R.string.brand_title_top),
+                    mainLogoText = stringResource(R.string.brand_title_main),
+                    modifier = Modifier.align(Alignment.TopCenter),
+                )
+                CompactProfileAvatarButton(
+                    playerName = vm.playerName,
+                    playerAvatar = vm.playerAvatar,
+                    onClick = { showProfilePopup = true },
+                    modifier = Modifier.align(Alignment.TopEnd),
+                )
+            }
 
             if (vm.apkUpdater.stage == ApkDownloadStage.READY_TO_INSTALL && !vm.apkUpdater.showUpdatePopup) {
                 Royal3DPanel(
@@ -529,10 +525,11 @@ private fun CompactProfileAvatarButton(
     playerName: String,
     playerAvatar: String,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
+        modifier = modifier
             .widthIn(max = 92.dp)
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
