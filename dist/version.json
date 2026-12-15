@@ -1,7 +1,7 @@
 {
-  "versionCode": 20501,
-  "versionName": "2.5.1",
+  "versionCode": 20600,
+  "versionName": "2.6.0",
   "apkUrl": "https://github.com/rahatshari/Bangla-Ludu-Royal/releases/latest/download/Bangla-Ludu-Royal.apk",
-  "notesBn": "v2.5.1: হোমপেজের লোগো একদম উপরে তোলা হয়েছে এবং লোগোতে ফ্লোটিং গুটি, ছক্কা, সোনালি ঝিলিক ও শিমার অ্যানিমেশন যোগ করা হয়েছে।",
-  "notesEn": "v2.5.1: Moved the home screen logo all the way to the top alongside the top-right profile avatar, and added smooth floating pawns, levitating dice, twinkling sparkles, and title shimmer animations."
+  "notesBn": "v2.6.0: \"বন্ধুদের সাথে খেলুন\" অপশনে ক্লাসিক/অ্যারো/ব্লিটজ/মাস্টার ভ্যারিয়েশন, ২P/৩P/৪P চেকবক্স, প্রতিটি খেলোয়াড়ের নাম লেখা ও রঙ বদলানো এবং টিম আপ মোড যোগ করা হয়েছে।",
+  "notesEn": "v2.6.0: Added Classic/Arrow/Blitz/Master variations, 2P/3P/4P checkboxes, custom player names & color picker, and Team Up mode to Play with Friends."
 }

@@ -321,4 +321,19 @@
     <string name="standard_rules_summary">• Roll a 6 to release a token from home yard and earn a bonus roll.\n• Rolling three 6s in a row forfeits that turn.\n• Coloured start squares and star (★) squares are safe sanctuaries.\n• Capturing an opponent token or reaching home grants a bonus roll.\n• An exact roll is required to enter the centre finish triangle.</string>
     <string name="team_2v2_only_rules_title">Team Ludo (2v2) — Regional Rules</string>
     <string name="team_2v2_only_rules_note">These regional rules apply exclusively to \"Team Ludo (2v2)\". All other modes use standard classic Ludo rules.</string>
+    <string name="select_variation">SELECT VARIATION</string>
+    <string name="variation_classic">CLASSIC</string>
+    <string name="variation_arrow">ARROW</string>
+    <string name="variation_blitz">BLITZ</string>
+    <string name="variation_master">MASTER</string>
+    <string name="variation_classic_desc">Standard Ludo — bring all 4 tokens home to win</string>
+    <string name="variation_arrow_desc">Land on green arrow squares to jump +4 steps ahead</string>
+    <string name="variation_blitz_desc">Fast match — 1 token starts out, 2 tokens to win</string>
+    <string name="variation_master_desc">Capture required to enter home, paired tokens block &amp; stay safe</string>
+    <string name="choose_name_and_color">CHOOSE NAME AND COLOR</string>
+    <string name="tap_color_to_change_hint">Tap a color token icon to change color</string>
+    <string name="play_team_up_mode">Play TEAM UP mode</string>
+    <string name="players_short_2p">2P</string>
+    <string name="players_short_3p">3P</string>
+    <string name="players_short_4p">4P</string>
 </resources>

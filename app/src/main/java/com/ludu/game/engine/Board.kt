@@ -60,6 +60,10 @@ object Board {
     /** "Star" squares, 8 steps after each start square. */
     val starSquares: Set<Int> = PlayerColor.entries.map { (it.startIndex + 8) % TRACK_LENGTH }.toSet()
 
+    /** Arrow shortcut squares used in the Arrow variation (4 steps after each start square). */
+    val arrowSquares: Set<Int> = PlayerColor.entries.map { (it.startIndex + 4) % TRACK_LENGTH }.toSet()
+    const val ARROW_BOOST = 4
+
     /** The cell a token with relative position [rel] is drawn in (null for yard/finish). */
     fun cellOf(color: PlayerColor, rel: Int): Cell? = when {
         rel in 0..LAST_TRACK -> track[absolute(color, rel)!!]

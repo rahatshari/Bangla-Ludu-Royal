@@ -110,6 +110,12 @@ class GameEngine(
                     if (opponentBlockAt(state, owner, Board.absolute(p.color, r)!!)) return null
                 }
             }
+            if (rules.arrowMode && t in 0..Board.LAST_TRACK) {
+                val absLand = Board.absolute(p.color, t)
+                if (absLand != null && absLand in Board.arrowSquares && t + Board.ARROW_BOOST <= Board.LAST_TRACK) {
+                    t += Board.ARROW_BOOST
+                }
+            }
             to = t
         }
         if (hooks.any { !it.allowMove(this, state, roller, owner, token, from, to, dice) }) return null

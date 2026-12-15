@@ -280,19 +280,27 @@ private class BoardCacheHolder {
     private var activeColors: Set<PlayerColor> = emptySet()
     private var palette: BoardPalette? = null
     private var quarterTurns: Int = -1
+    private var arrowMode: Boolean = false
     private var cached: CachedBoardGeometry? = null
 
-    fun getOrBuild(w: Float, colors: Set<PlayerColor>, pal: BoardPalette, qTurns: Int): CachedBoardGeometry {
+    fun getOrBuild(
+        w: Float,
+        colors: Set<PlayerColor>,
+        pal: BoardPalette,
+        qTurns: Int,
+        arrowMode: Boolean = false,
+    ): CachedBoardGeometry {
         val normQ = ((qTurns % 4) + 4) % 4
         val existing = cached
-        if (existing != null && widthPx == w && activeColors == colors && palette == pal && quarterTurns == normQ) {
+        if (existing != null && widthPx == w && activeColors == colors && palette == pal && quarterTurns == normQ && this.arrowMode == arrowMode) {
             return existing
         }
-        return createCachedBoardGeometry(w, colors, pal, normQ).also {
+        return createCachedBoardGeometry(w, colors, pal, normQ, arrowMode).also {
             widthPx = w
             activeColors = colors
             palette = pal
             quarterTurns = normQ
+            this.arrowMode = arrowMode
             cached = it
         }
     }
@@ -314,6 +322,7 @@ private fun createCachedBoardGeometry(
     activeColors: Set<PlayerColor>,
     palette: BoardPalette,
     quarterTurns: Int = 0,
+    arrowMode: Boolean = false,
 ): CachedBoardGeometry {
     val cell = boardWidthPx / 15f
     val cellSize = Size(cell, cell)
@@ -355,18 +364,26 @@ private fun createCachedBoardGeometry(
     }
 
     val homeEntryArrows = mapOf(
-        50 to (PlayerColor.RED to Offset(1f, 0f)),
-        11 to (PlayerColor.GREEN to Offset(0f, 1f)),
-        24 to (PlayerColor.YELLOW to Offset(-1f, 0f)),
-        37 to (PlayerColor.BLUE to Offset(0f, -1f)),
+        50 to (PlayerColor.RED.ui to Offset(1f, 0f)),
+        11 to (PlayerColor.GREEN.ui to Offset(0f, 1f)),
+        24 to (PlayerColor.YELLOW.ui to Offset(-1f, 0f)),
+        37 to (PlayerColor.BLUE.ui to Offset(0f, -1f)),
+    )
+    val boostArrows = mapOf(
+        4 to (Color(0xFF059669) to Offset(0.707f, -0.707f)),
+        17 to (Color(0xFF059669) to Offset(0.707f, 0.707f)),
+        30 to (Color(0xFF059669) to Offset(-0.707f, 0.707f)),
+        43 to (Color(0xFF059669) to Offset(-0.707f, -0.707f)),
     )
 
     val trackCells = Board.track.mapIndexed { i, sq ->
         val rotCell = rotateSquareTopLeft(sq.col.toFloat(), sq.row.toFloat(), 1f, quarterTurns)
         val tl = Offset(rotCell.x * cell, rotCell.y * cell)
         val startOf = PlayerColor.entries.firstOrNull { it.startIndex == i }
+        val isBoostArrow = arrowMode && i in boostArrows
         val bg = when {
             startOf != null -> startOf.ui
+            isBoostArrow -> Color(0xFFD1FAE5)
             (sq.col + sq.row) % 2 == 0 -> palette.boardSurface
             else -> palette.boardAltCell
         }
@@ -378,17 +395,17 @@ private fun createCachedBoardGeometry(
             isStart -> buildStarPath(center, cell * 0.33f)
             else -> null
         }
-        val arrowInfo = homeEntryArrows[i]
+        val arrowInfo = homeEntryArrows[i] ?: if (isBoostArrow) boostArrows[i] else null
         var arrowColor: Color? = null
         var arrowTail = Offset.Zero
         var arrowTip = Offset.Zero
         var arrowHead: Path? = null
         if (arrowInfo != null) {
-            val (ac, rawDir) = arrowInfo
+            val (acColor, rawDir) = arrowInfo
             val dir = rotateDirection(rawDir, quarterTurns)
-            val r = cell * 0.28f
+            val r = cell * 0.30f
             val perp = Offset(-dir.y, dir.x)
-            arrowColor = ac.ui
+            arrowColor = acColor
             arrowTip = center + dir * r
             arrowTail = center - dir * (r * 0.75f)
             val wingBase = center + dir * (r * 0.05f)
@@ -709,7 +726,7 @@ fun LudoBoard(
                 .fillMaxSize()
                 .clip(RoundedCornerShape(10.dp))
                 .drawWithCache {
-                    val cached = boardCacheHolder.getOrBuild(size.width, activeColors, palette, normQ)
+                    val cached = boardCacheHolder.getOrBuild(size.width, activeColors, palette, normQ, rules.arrowMode)
                     onDrawBehind {
                         drawCachedBoard(
                             cached = cached,

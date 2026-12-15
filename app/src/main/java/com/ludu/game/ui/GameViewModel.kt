@@ -27,6 +27,7 @@ import com.ludu.game.engine.EventType
 import com.ludu.game.engine.GameEngine
 import com.ludu.game.engine.GameState
 import com.ludu.game.engine.MoveChoice
+import com.ludu.game.engine.OfflineVariation
 import com.ludu.game.engine.Phase
 import com.ludu.game.engine.PlayerColor
 import com.ludu.game.engine.RulePreset
@@ -275,6 +276,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     var seats by mutableStateOf(defaultSeats()); private set
     var swapSelection by mutableStateOf<Int?>(null); private set
     var isTeamLuduSession by mutableStateOf(false); private set
+    var offlineVariation by mutableStateOf(OfflineVariation.CLASSIC); private set
+    var offlineTeamUp by mutableStateOf(false); private set
     var standardTurnTimerSeconds by mutableIntStateOf(prefs.standardTurnTimerSeconds); private set
     var teamRules by mutableStateOf(prefs.teamRules); private set
     var rules by mutableStateOf(RuleSet.standardLudo(prefs.standardTurnTimerSeconds)); private set
@@ -678,15 +681,59 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Mode 2: "বন্ধুদের সাথে খেলুন" — Pure Standard Classic Ludo for 2, 3, or 4 human players on the same device (zero regional rules).
+     * Mode 2: "বন্ধুদের সাথে খেলুন" — Offline Pass & Play with Classic/Arrow/Blitz/Master variations,
+     * 2P/3P/4P selection, custom player names & colors, and optional Team Up (2v2) mode.
      */
     fun startPassAndPlay() {
         leave()
         mode = Mode.LOCAL
         isTeamLuduSession = false
         lobbyFlavor = LobbyFlavor.PASS_AND_PLAY
+        offlineVariation = OfflineVariation.CLASSIC
+        offlineTeamUp = false
         configurePassAndPlay(humanCount = 2)
         screen = Screen.LOBBY
+    }
+
+    fun selectOfflineVariation(variation: OfflineVariation) {
+        if (lobbyFlavor != LobbyFlavor.PASS_AND_PLAY) return
+        offlineVariation = variation
+        rules = RuleSet.forOfflineVariation(offlineVariation, offlineTeamUp, standardTurnTimerSeconds)
+        prefs.rules = rules
+    }
+
+    fun updateOfflineTeamUp(enabled: Boolean) {
+        if (lobbyFlavor != LobbyFlavor.PASS_AND_PLAY) return
+        offlineTeamUp = enabled
+        if (enabled && seats.count { it.type != SeatType.EMPTY } < 4) {
+            configurePassAndPlay(humanCount = 4)
+        } else {
+            rules = RuleSet.forOfflineVariation(offlineVariation, offlineTeamUp, standardTurnTimerSeconds)
+            prefs.rules = rules
+        }
+    }
+
+    fun updateSeatName(color: PlayerColor, newName: String) {
+        if (mode == Mode.CLIENT) return
+        val clean = newName.take(16)
+        seats = seats.map { if (it.color == color) it.copy(name = clean) else it }
+    }
+
+    fun cycleSeatColor(color: PlayerColor) {
+        if (mode == Mode.CLIENT) return
+        val order = listOf(PlayerColor.RED, PlayerColor.GREEN, PlayerColor.YELLOW, PlayerColor.BLUE)
+        val fromIdx = order.indexOf(color)
+        if (fromIdx < 0) return
+        val nextColor = order[(fromIdx + 1) % order.size]
+        val fromSeat = seats.firstOrNull { it.color == color } ?: return
+        val toSeat = seats.firstOrNull { it.color == nextColor } ?: return
+        seats = seats.map { s ->
+            when (s.color) {
+                color -> toSeat.copy(color = color)
+                nextColor -> fromSeat.copy(color = nextColor)
+                else -> s
+            }
+        }
     }
 
     fun configurePassAndPlay(humanCount: Int) {
@@ -694,28 +741,32 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         swapSelection = null
         isTeamLuduSession = false
         val count = humanCount.coerceIn(2, 4)
-        rules = RuleSet.standardLudo(standardTurnTimerSeconds)
+        if (count < 4) offlineTeamUp = false
+        rules = RuleSet.forOfflineVariation(offlineVariation, offlineTeamUp, standardTurnTimerSeconds)
         prefs.rules = rules
         val pLabel = str(R.string.player)
         val profileDisplayName = playerName.trim().ifBlank { str(R.string.default_player_name) }
+        val existingActive = seats.filter { it.type == SeatType.LOCAL }
+        fun nameFor(idx: Int, fallback: String): String =
+            existingActive.getOrNull(idx)?.name?.takeIf { it.isNotBlank() } ?: fallback
         seats = when (count) {
             2 -> listOf(
-                Seat(PlayerColor.RED, profileDisplayName, SeatType.LOCAL, HOST_ID, playerAvatar, isProfile = true),
+                Seat(PlayerColor.RED, nameFor(0, profileDisplayName), SeatType.LOCAL, HOST_ID, playerAvatar, isProfile = true),
                 Seat(PlayerColor.GREEN),
-                Seat(PlayerColor.YELLOW, "$pLabel 2", SeatType.LOCAL, HOST_ID, "🔥", isProfile = false),
+                Seat(PlayerColor.YELLOW, nameFor(1, "$pLabel 2"), SeatType.LOCAL, HOST_ID, "🔥", isProfile = false),
                 Seat(PlayerColor.BLUE),
             )
             3 -> listOf(
-                Seat(PlayerColor.RED, profileDisplayName, SeatType.LOCAL, HOST_ID, playerAvatar, isProfile = true),
-                Seat(PlayerColor.GREEN, "$pLabel 2", SeatType.LOCAL, HOST_ID, "🌟", isProfile = false),
-                Seat(PlayerColor.YELLOW, "$pLabel 3", SeatType.LOCAL, HOST_ID, "🔥", isProfile = false),
+                Seat(PlayerColor.RED, nameFor(0, profileDisplayName), SeatType.LOCAL, HOST_ID, playerAvatar, isProfile = true),
+                Seat(PlayerColor.GREEN, nameFor(1, "$pLabel 2"), SeatType.LOCAL, HOST_ID, "🌟", isProfile = false),
+                Seat(PlayerColor.YELLOW, nameFor(2, "$pLabel 3"), SeatType.LOCAL, HOST_ID, "🔥", isProfile = false),
                 Seat(PlayerColor.BLUE),
             )
             else -> listOf(
-                Seat(PlayerColor.RED, profileDisplayName, SeatType.LOCAL, HOST_ID, playerAvatar, isProfile = true),
-                Seat(PlayerColor.GREEN, "$pLabel 2", SeatType.LOCAL, HOST_ID, "🌟", isProfile = false),
-                Seat(PlayerColor.YELLOW, "$pLabel 3", SeatType.LOCAL, HOST_ID, "🔥", isProfile = false),
-                Seat(PlayerColor.BLUE, "$pLabel 4", SeatType.LOCAL, HOST_ID, "💎", isProfile = false),
+                Seat(PlayerColor.RED, nameFor(0, profileDisplayName), SeatType.LOCAL, HOST_ID, playerAvatar, isProfile = true),
+                Seat(PlayerColor.GREEN, nameFor(1, "$pLabel 2"), SeatType.LOCAL, HOST_ID, "🌟", isProfile = false),
+                Seat(PlayerColor.YELLOW, nameFor(2, "$pLabel 3"), SeatType.LOCAL, HOST_ID, "🔥", isProfile = false),
+                Seat(PlayerColor.BLUE, nameFor(3, "$pLabel 4"), SeatType.LOCAL, HOST_ID, "💎", isProfile = false),
             )
         }
     }
@@ -859,9 +910,14 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             status = Status(R.string.need_two_players)
             return
         }
+        val pLabel = str(R.string.player)
+        val sanitizedActive = active.mapIndexed { idx, s ->
+            val cleanName = s.name.trim().ifBlank { "$pLabel ${idx + 1}" }
+            if (cleanName == s.name) s else s.copy(name = cleanName)
+        }
         engine = GameEngine(rules)
-        val state = engine.newGame(active.map { it.color }, active.map { it.name })
-        gameSeats = active
+        val state = engine.newGame(sanitizedActive.map { it.color }, sanitizedActive.map { it.name })
+        gameSeats = sanitizedActive
         game = state
         matchStatsRecorded = false
         undoController.clear()

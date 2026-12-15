@@ -88,6 +88,8 @@ data class RuleSet(
     val startWithOneOut: Boolean = false,
     /** Per-turn countdown timer in seconds (0 = unlimited, or 15 / 30 / 45). */
     val turnTimerSeconds: Int = 0,
+    /** Arrow variation: landing on one of the 4 arrow squares boosts the pawn forward by [Board.ARROW_BOOST] cells. */
+    val arrowMode: Boolean = false,
     /** IDs of extra custom regional rules (see [RegionalRules]) that are switched on. */
     val customRules: Set<String> = emptySet(),
 ) {
@@ -113,7 +115,37 @@ data class RuleSet(
             quickMode = false,
             startWithOneOut = false,
             turnTimerSeconds = turnTimerSeconds,
+            arrowMode = false,
             customRules = emptySet(),
         )
+
+        /** Builds rules for the 4 offline Pass & Play variations (Classic, Arrow, Blitz, Master) with optional Team Up. */
+        fun forOfflineVariation(
+            variation: OfflineVariation,
+            teamUp: Boolean = false,
+            turnTimerSeconds: Int = 0,
+        ): RuleSet {
+            val base = when (variation) {
+                OfflineVariation.CLASSIC -> standardLudo(turnTimerSeconds)
+                OfflineVariation.ARROW -> standardLudo(turnTimerSeconds).copy(arrowMode = true)
+                OfflineVariation.BLITZ -> standardLudo(turnTimerSeconds).copy(
+                    quickMode = true,
+                    startWithOneOut = true,
+                )
+                OfflineVariation.MASTER -> standardLudo(turnTimerSeconds).copy(
+                    mustCaptureToEnterHome = true,
+                    blockadeEnabled = true,
+                    doubleIsSafe = true,
+                )
+            }
+            return if (teamUp) base.copy(teamPlay = true, partnerSharedControl = true) else base
+        }
     }
+}
+
+enum class OfflineVariation {
+    CLASSIC,
+    ARROW,
+    BLITZ,
+    MASTER,
 }

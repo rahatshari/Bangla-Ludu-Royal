@@ -28,15 +28,20 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.LocationOff
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.NorthEast
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Wifi
@@ -69,8 +74,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -85,6 +92,7 @@ import com.ludu.game.data.Prefs
 import com.ludu.game.engine.AiDifficulty
 import com.ludu.game.engine.EventType
 import com.ludu.game.engine.GameState
+import com.ludu.game.engine.OfflineVariation
 import com.ludu.game.engine.Phase
 import com.ludu.game.engine.PlayerColor
 import com.ludu.game.engine.RegionalRules
@@ -1065,10 +1073,404 @@ private fun ConnectedPlayerListSection(
     }
 }
 
+// =================================================================== Offline "বন্ধুদের সাথে খেলুন" Setup Screen (Classic / Arrow / Blitz / Master + Name & Color + Team Up)
+
+@Composable
+private fun PassAndPlaySetupScreen(
+    vm: GameViewModel,
+    onBackRequest: () -> Unit,
+) {
+    val activeSeats = vm.seats.filter { it.type != SeatType.EMPTY }
+    val activeCount = activeSeats.size
+    val variationDescRes = when (vm.offlineVariation) {
+        OfflineVariation.CLASSIC -> R.string.variation_classic_desc
+        OfflineVariation.ARROW -> R.string.variation_arrow_desc
+        OfflineVariation.BLITZ -> R.string.variation_blitz_desc
+        OfflineVariation.MASTER -> R.string.variation_master_desc
+    }
+
+    ScreenScaffold(
+        title = stringResource(R.string.friends_local_lobby_title),
+        onBack = onBackRequest,
+    ) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Column(
+                Modifier
+                    .widthIn(max = 520.dp)
+                    .fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                // 1. SELECT VARIATION (Classic / Arrow / Blitz / Master)
+                OutlinedGameText(
+                    text = stringResource(R.string.select_variation),
+                    fontSize = 15.5.sp,
+                    fillColor = Color(0xFFFFF59D),
+                    outlineWidthPx = 4.5f,
+                )
+
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    VariationBadge3D(
+                        variation = OfflineVariation.CLASSIC,
+                        label = stringResource(R.string.variation_classic),
+                        selected = vm.offlineVariation == OfflineVariation.CLASSIC,
+                        onClick = { vm.selectOfflineVariation(OfflineVariation.CLASSIC) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    VariationBadge3D(
+                        variation = OfflineVariation.ARROW,
+                        label = stringResource(R.string.variation_arrow),
+                        selected = vm.offlineVariation == OfflineVariation.ARROW,
+                        onClick = { vm.selectOfflineVariation(OfflineVariation.ARROW) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    VariationBadge3D(
+                        variation = OfflineVariation.BLITZ,
+                        label = stringResource(R.string.variation_blitz),
+                        selected = vm.offlineVariation == OfflineVariation.BLITZ,
+                        onClick = { vm.selectOfflineVariation(OfflineVariation.BLITZ) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    VariationBadge3D(
+                        variation = OfflineVariation.MASTER,
+                        label = stringResource(R.string.variation_master),
+                        selected = vm.offlineVariation == OfflineVariation.MASTER,
+                        onClick = { vm.selectOfflineVariation(OfflineVariation.MASTER) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                Text(
+                    text = stringResource(variationDescRes),
+                    color = Color(0xFFBAE6FD),
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                )
+
+                // 2. CHOOSE NAME AND COLOR
+                OutlinedGameText(
+                    text = stringResource(R.string.choose_name_and_color),
+                    fontSize = 15.5.sp,
+                    fillColor = Color(0xFFFFF59D),
+                    outlineWidthPx = 4.5f,
+                )
+
+                Royal3DPanel(
+                    modifier = Modifier.fillMaxWidth(),
+                    borderColor = LudoColors.GoldLight,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                ) {
+                    // 2P / 3P / 4P Checkboxes Row
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        listOf(
+                            2 to R.string.players_short_2p,
+                            3 to R.string.players_short_3p,
+                            4 to R.string.players_short_4p,
+                        ).forEach { (count, labelRes) ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { vm.configurePassAndPlay(humanCount = count) }
+                                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                            ) {
+                                OutlinedGameText(
+                                    text = stringResource(labelRes),
+                                    fontSize = 15.sp,
+                                    fillColor = Color.White,
+                                    outlineWidthPx = 4f,
+                                )
+                                RoyalSquareCheckbox(
+                                    checked = activeCount == count,
+                                    onClick = { vm.configurePassAndPlay(humanCount = count) },
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(R.string.tap_color_to_change_hint),
+                        color = Color(0xFF93C5FD),
+                        fontSize = 11.5.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(10.dp))
+
+                    // Editable Player Rows (Color Token + Name Input)
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        activeSeats.forEachIndexed { idx, seat ->
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                ColorTokenBadge3D(
+                                    color = seat.color,
+                                    onClick = { vm.cycleSeatColor(seat.color) },
+                                )
+                                Box(
+                                    Modifier
+                                        .weight(1f)
+                                        .height(44.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color(0xFF071638))
+                                        .border(1.4.dp, seat.color.ui.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
+                                        .padding(horizontal = 14.dp),
+                                    contentAlignment = Alignment.CenterStart,
+                                ) {
+                                    if (seat.name.isEmpty()) {
+                                        Text(
+                                            text = "${stringResource(R.string.player)} ${idx + 1}",
+                                            color = Color.White.copy(alpha = 0.45f),
+                                            fontSize = 15.sp,
+                                        )
+                                    }
+                                    BasicTextField(
+                                        value = seat.name,
+                                        onValueChange = { vm.updateSeatName(seat.color, it) },
+                                        singleLine = true,
+                                        textStyle = TextStyle(
+                                            color = Color.White,
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        ),
+                                        cursorBrush = SolidColor(LudoColors.GoldLight),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                                if (vm.offlineTeamUp) {
+                                    val isTeamA = seat.color == PlayerColor.RED || seat.color == PlayerColor.YELLOW
+                                    Text(
+                                        text = if (isTeamA) "T1" else "T2",
+                                        color = Color.White,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 11.5.sp,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(if (isTeamA) Color(0xFFB91C1C) else Color(0xFF15803D))
+                                            .border(1.dp, LudoColors.GoldLight, RoundedCornerShape(8.dp))
+                                            .padding(horizontal = 7.dp, vertical = 4.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 3. Play TEAM UP mode checkbox
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { vm.updateOfflineTeamUp(!vm.offlineTeamUp) }
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    OutlinedGameText(
+                        text = stringResource(R.string.play_team_up_mode),
+                        fontSize = 15.sp,
+                        fillColor = Color.White,
+                        outlineWidthPx = 4f,
+                    )
+                    RoyalSquareCheckbox(
+                        checked = vm.offlineTeamUp,
+                        onClick = { vm.updateOfflineTeamUp(!vm.offlineTeamUp) },
+                        size = 32.dp,
+                    )
+                }
+
+                if (vm.offlineTeamUp) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        TeamLinkBadge(PlayerColor.RED, stringResource(R.string.team_a), highlighted = true)
+                        TeamLinkBadge(PlayerColor.GREEN, stringResource(R.string.team_b), highlighted = true)
+                    }
+                }
+
+                // 4. Glossy Green START Button with Gold Rim
+                Glossy3DButton(
+                    text = stringResource(R.string.start_game),
+                    onClick = vm::startGame,
+                    modifier = Modifier
+                        .fillMaxWidth(0.78f)
+                        .padding(top = 2.dp),
+                    topColor = Color(0xFF22C55E),
+                    bottomColor = Color(0xFF15803D),
+                    lipColor = Color(0xFF14532D),
+                    borderColor = LudoColors.GoldLight,
+                    textOutlineColor = Color(0xFF052E16),
+                    height = 56.dp,
+                    cornerRadius = 28.dp,
+                    fontSize = 19.sp,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VariationBadge3D(
+    variation: OfflineVariation,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 4.dp, horizontal = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier
+                .size(if (selected) 66.dp else 58.dp)
+                .shadow(if (selected) 8.dp else 2.dp, CircleShape)
+                .clip(CircleShape)
+                .background(
+                    if (selected) {
+                        Brush.verticalGradient(listOf(Color(0xFFFDE047), Color(0xFFF59E0B), Color(0xFFB45309)))
+                    } else {
+                        Brush.verticalGradient(listOf(Color(0xFF334155), Color(0xFF1E293B)))
+                    },
+                )
+                .border(
+                    width = if (selected) 3.dp else 1.8.dp,
+                    color = if (selected) Color.White else Color(0xFF64748B),
+                    shape = CircleShape,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            when (variation) {
+                OfflineVariation.CLASSIC -> Icon(
+                    imageVector = Icons.Filled.Star,
+                    contentDescription = label,
+                    tint = if (selected) Color(0xFFDB2777) else Color(0xFFCBD5E1),
+                    modifier = Modifier.size(if (selected) 34.dp else 28.dp),
+                )
+                OfflineVariation.ARROW -> Icon(
+                    imageVector = Icons.Filled.NorthEast,
+                    contentDescription = label,
+                    tint = if (selected) Color(0xFF065F46) else Color(0xFFCBD5E1),
+                    modifier = Modifier.size(if (selected) 32.dp else 26.dp),
+                )
+                OfflineVariation.BLITZ -> Icon(
+                    imageVector = Icons.Filled.Bolt,
+                    contentDescription = label,
+                    tint = if (selected) Color(0xFF1E3A8A) else Color(0xFFCBD5E1),
+                    modifier = Modifier.size(if (selected) 34.dp else 28.dp),
+                )
+                OfflineVariation.MASTER -> OutlinedGameText(
+                    text = "2",
+                    fontSize = if (selected) 26.sp else 22.sp,
+                    fillColor = if (selected) Color.White else Color(0xFFCBD5E1),
+                    outlineColor = if (selected) Color(0xFF78350F) else Color(0xFF0F172A),
+                    outlineWidthPx = 5f,
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        OutlinedGameText(
+            text = label,
+            fontSize = 12.sp,
+            fillColor = if (selected) Color.White else Color(0xFF94A3B8),
+            outlineColor = if (selected) Color(0xFF091533) else Color(0xFF0F172A),
+            outlineWidthPx = if (selected) 4f else 2.5f,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun RoyalSquareCheckbox(
+    checked: Boolean,
+    onClick: () -> Unit,
+    size: Dp = 28.dp,
+) {
+    Box(
+        Modifier
+            .size(size)
+            .shadow(3.dp, RoundedCornerShape(6.dp))
+            .clip(RoundedCornerShape(6.dp))
+            .background(Color(0xFF581C87))
+            .border(2.dp, LudoColors.GoldLight, RoundedCornerShape(6.dp))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (checked) {
+            Icon(
+                imageVector = Icons.Filled.Check,
+                contentDescription = null,
+                tint = Color(0xFF4ADE80),
+                modifier = Modifier.size(size * 0.78f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ColorTokenBadge3D(
+    color: PlayerColor,
+    onClick: () -> Unit,
+) {
+    Box(
+        Modifier
+            .size(40.dp)
+            .shadow(5.dp, CircleShape)
+            .clip(CircleShape)
+            .background(Brush.verticalGradient(listOf(color.uiLight, color.ui, color.uiDark)))
+            .border(2.5.dp, LudoColors.GoldLight, CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .size(20.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.92f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Star,
+                contentDescription = null,
+                tint = color.ui,
+                modifier = Modifier.size(14.dp),
+            )
+        }
+    }
+}
+
 // =================================================================== Mode-Specific 3D Lobby Screen (Solo & 2v2 Team across Friends, Wi-Fi & Bluetooth!)
 
 @Composable
 fun LobbyScreen(vm: GameViewModel, onBackRequest: () -> Unit = vm::goHome) {
+    if (vm.mode == Mode.LOCAL && vm.lobbyFlavor == LobbyFlavor.PASS_AND_PLAY) {
+        PassAndPlaySetupScreen(vm = vm, onBackRequest = onBackRequest)
+        return
+    }
     val bengaliDigits = isBanglaLocale()
     val title = when {
         vm.mode == Mode.HOST -> stringResource(R.string.lobby_host)

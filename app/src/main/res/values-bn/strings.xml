@@ -321,4 +321,19 @@
     <string name="standard_rules_summary">• ছক্কায় ৬ উঠলে ঘর থেকে গুটি বের হবে এবং অতিরিক্ত দান পাওয়া যাবে।\n• পরপর ৩ বার ৬ উঠলে সেই দান বাতিল হবে।\n• স্টার (★) ও শুরুর রঙিন ঘরে গুটি নিরাপদ থাকবে (কাটা যাবে না)।\n• প্রতিপক্ষের গুটি কাটলে এবং নিজের গুটি ঘরে তুললে অতিরিক্ত দান পাওয়া যাবে।\n• মূল ঘরে ঢুকতে সঠিক সংখ্যার দান প্রয়োজন।</string>
     <string name="team_2v2_only_rules_title">টিম লুডু (২ বনাম ২) — আঞ্চলিক নিয়ম</string>
     <string name="team_2v2_only_rules_note">এই আঞ্চলিক নিয়মগুলো শুধুমাত্র \"টিম লুডু (২ বনাম ২)\" মোডের জন্য প্রযোজ্য। অন্য সব মোডে সাধারণ লুডুর নিয়ম চলবে।</string>
+    <string name="select_variation">খেলার ধরন বেছে নিন</string>
+    <string name="variation_classic">ক্লাসিক</string>
+    <string name="variation_arrow">অ্যারো</string>
+    <string name="variation_blitz">ব্লিটজ</string>
+    <string name="variation_master">মাস্টার</string>
+    <string name="variation_classic_desc">সাধারণ লুডুর নিয়ম — ৪টি গুটি ঘরে তুলে জিতুন</string>
+    <string name="variation_arrow_desc">সবুজ অ্যারো ঘরে পড়লে গুটি ৪ ঘর সামনে লাফিয়ে যাবে</string>
+    <string name="variation_blitz_desc">দ্রুত ম্যাচ — ১টি গুটি বাইরে থেকেই শুরু, ২ গুটিতে জয়</string>
+    <string name="variation_master_desc">ঘরে ঢুকতে ১টি গুটি কাটতে হবে, জোড়া গুটি নিরাপদ ও ব্লক করে</string>
+    <string name="choose_name_and_color">নাম ও রঙ বেছে নিন</string>
+    <string name="tap_color_to_change_hint">রঙ বদলাতে গুটির আইকনে ট্যাপ করুন</string>
+    <string name="play_team_up_mode">টিম আপ মোড (২ বনাম ২)</string>
+    <string name="players_short_2p">২P</string>
+    <string name="players_short_3p">৩P</string>
+    <string name="players_short_4p">৪P</string>
 </resources>
