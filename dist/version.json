@@ -1,7 +1,7 @@
 {
-  "versionCode": 20800,
-  "versionName": "2.8.0",
+  "versionCode": 20801,
+  "versionName": "2.8.1",
   "apkUrl": "https://github.com/rahatshari/Bangla-Ludu-Royal/releases/latest/download/Bangla-Ludu-Royal.apk",
-  "notesBn": "v2.8.0: অনলাইন মাল্টিপ্লেয়ার (৫ সংখ্যার রুম কোড দিয়ে দূরের বন্ধুদের সাথে খেলা), Agora রিয়েল-টাইম ভয়েস চ্যাট (মাইক মিউট/স্পিকার) এবং PUBG-স্টাইলের অনলাইন বন্ধু সাইড লিস্ট ও ১০ সেকেন্ডের লাইভ ইনভাইট সিস্টেম।",
-  "notesEn": "v2.8.0: Online Multiplayer (5-digit room codes over Firebase RTDB), Agora real-time Voice Chat (mic mute/speaker), and PUBG-style Online Friends side list with 10-second live game invites."
+  "notesBn": "v2.8.1: ভয়েস চ্যাটের -17 কানেকশন এরর ফিক্স (অটো-রিকভারি, গেম অডিও সিনারিও, স্পিকার রাউটিং ও টাইমআউট গার্ড)।",
+  "notesEn": "v2.8.1: Fixed Agora Voice Chat -17 (ERR_JOIN_CHANNEL_REJECTED) with auto-recovery, game-streaming audio scenario, speaker routing, and connection diagnostics."
 }

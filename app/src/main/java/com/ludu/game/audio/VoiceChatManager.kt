@@ -17,14 +17,18 @@ import io.agora.rtc2.RtcEngineConfig
 /**
  * Real-time Voice Chat manager powered by Agora Voice-only RTC SDK (Testing mode: APP ID).
  *
- * Designed for private 2–4 player rooms: all players in the same online room join the same
- * channel (`ludu_room_<roomCode>`) with echo cancellation, speakerphone routing, and
- * one-tap Mic Mute / Speaker toggles.
+ * Fixes Agora ERR_JOIN_CHANNEL_REJECTED (-17) by:
+ *  - Guarding duplicate joins while connecting,
+ *  - Always calling `leaveChannel()` on fatal join errors so the native SDK never lingers in JOINING state,
+ *  - Auto-recovering from `-17` with a clean `leaveChannel()` + single delayed retry,
+ *  - Using `AUDIO_SCENARIO_GAME_STREAMING` and applying speakerphone routing on `onJoinChannelSuccess`,
+ *  - Surfacing actionable diagnostics if the Agora project is in Secured (Token) mode instead of Testing (APP ID) mode.
  */
 class VoiceChatManager(private val appContext: Context) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var rtcEngine: RtcEngine? = null
     private val remoteUids = mutableSetOf<Int>()
+    private var joinTimeoutRunnable: Runnable? = null
 
     var isJoined by mutableStateOf(false); private set
     var isConnecting by mutableStateOf(false); private set
@@ -37,10 +41,15 @@ class VoiceChatManager(private val appContext: Context) {
     private val rtcEventHandler = object : IRtcEngineEventHandler() {
         override fun onJoinChannelSuccess(channel: String?, uid: Int, elapsed: Int) {
             mainHandler.post {
+                cancelJoinTimeout()
                 isConnecting = false
                 isJoined = true
                 activeChannel = channel.orEmpty()
                 errorMessage = null
+                try {
+                    rtcEngine?.setEnableSpeakerphone(isSpeakerOn)
+                    rtcEngine?.muteLocalAudioStream(isMuted)
+                } catch (_: Throwable) {}
             }
         }
 
@@ -60,6 +69,7 @@ class VoiceChatManager(private val appContext: Context) {
 
         override fun onLeaveChannel(stats: RtcStats?) {
             mainHandler.post {
+                cancelJoinTimeout()
                 isJoined = false
                 isConnecting = false
                 remoteUids.clear()
@@ -68,11 +78,51 @@ class VoiceChatManager(private val appContext: Context) {
             }
         }
 
+        override fun onConnectionStateChanged(state: Int, reason: Int) {
+            Log.i(TAG, "Agora connection state=$state reason=$reason")
+            mainHandler.post {
+                when (state) {
+                    Constants.CONNECTION_STATE_CONNECTED -> {
+                        cancelJoinTimeout()
+                        isConnecting = false
+                        isJoined = true
+                        errorMessage = null
+                    }
+                    Constants.CONNECTION_STATE_FAILED -> {
+                        cancelJoinTimeout()
+                        isConnecting = false
+                        isJoined = false
+                        try { rtcEngine?.leaveChannel() } catch (_: Throwable) {}
+                        errorMessage = when (reason) {
+                            Constants.CONNECTION_CHANGED_INVALID_TOKEN,
+                            Constants.CONNECTION_CHANGED_TOKEN_EXPIRED,
+                            Constants.CONNECTION_CHANGED_REJECTED_BY_SERVER,
+                            -> "Agora প্রজেক্টে 'Testing mode (APP ID)' চালু করুন (কোড $reason)"
+                            else -> "ভয়েস চ্যাট সংযোগ বিচ্ছিন্ন (কোড $reason)"
+                        }
+                    }
+                }
+            }
+        }
+
         override fun onError(err: Int) {
             Log.w(TAG, "Agora RTC error code=$err")
             mainHandler.post {
-                isConnecting = false
-                errorMessage = "ভয়েস চ্যাট সংযোগ সমস্যা (কোড $err)"
+                // Fatal join errors: leave cleanly so subsequent retries never hit -17
+                val isTokenErr = err == Constants.ERR_INVALID_TOKEN ||
+                    err == Constants.ERR_TOKEN_EXPIRED ||
+                    err == 110 || err == 109
+                if (!isJoined || isTokenErr) {
+                    cancelJoinTimeout()
+                    isConnecting = false
+                    isJoined = false
+                    try { rtcEngine?.leaveChannel() } catch (_: Throwable) {}
+                    errorMessage = if (isTokenErr) {
+                        "Agora-তে Testing mode (APP ID) চালু নেই (কোড $err)"
+                    } else {
+                        "ভয়েস চ্যাট সংযোগ সমস্যা (কোড $err)"
+                    }
+                }
             }
         }
     }
@@ -81,15 +131,20 @@ class VoiceChatManager(private val appContext: Context) {
         val clean = roomCode.filter { it.isLetterOrDigit() }
         if (clean.isEmpty()) return
         val channelName = "ludu_room_$clean"
+        if (isConnecting) return
         if (isJoined && activeChannel == channelName) return
 
+        joinChannelInternal(channelName, allowRetryOnRejected = true)
+    }
+
+    private fun joinChannelInternal(channelName: String, allowRetryOnRejected: Boolean) {
         try {
             errorMessage = null
             isConnecting = true
             val engine = ensureEngine()
             engine.enableAudio()
+            engine.setAudioProfile(Constants.AUDIO_PROFILE_DEFAULT, Constants.AUDIO_SCENARIO_GAME_STREAMING)
             engine.setDefaultAudioRoutetoSpeakerphone(isSpeakerOn)
-            engine.setEnableSpeakerphone(isSpeakerOn)
             engine.muteLocalAudioStream(isMuted)
 
             val options = ChannelMediaOptions().apply {
@@ -98,16 +153,45 @@ class VoiceChatManager(private val appContext: Context) {
                 autoSubscribeAudio = true
                 publishMicrophoneTrack = true
             }
-            val res = engine.joinChannel(null, channelName, 0, options)
-            if (res != 0) {
+            val res = engine.joinChannel("", channelName, 0, options)
+            if (res == 0) {
+                scheduleJoinTimeout()
+            } else if (res == -17 && allowRetryOnRejected) {
+                // ERR_JOIN_CHANNEL_REJECTED (-17): engine was still in a previous channel/joining state.
+                // Leave cleanly and retry once after a short settle delay.
+                try { engine.leaveChannel() } catch (_: Throwable) {}
+                mainHandler.postDelayed({
+                    joinChannelInternal(channelName, allowRetryOnRejected = false)
+                }, 320L)
+            } else {
                 isConnecting = false
+                try { engine.leaveChannel() } catch (_: Throwable) {}
                 errorMessage = "ভয়েস চ্যাটে যুক্ত হওয়া যায়নি ($res)"
             }
         } catch (t: Throwable) {
             Log.e(TAG, "Failed to join Agora voice channel", t)
+            cancelJoinTimeout()
             isConnecting = false
             errorMessage = t.message ?: "ভয়েস চ্যাট চালু করা যায়নি"
         }
+    }
+
+    private fun scheduleJoinTimeout() {
+        cancelJoinTimeout()
+        val task = Runnable {
+            if (isConnecting && !isJoined) {
+                isConnecting = false
+                try { rtcEngine?.leaveChannel() } catch (_: Throwable) {}
+                errorMessage = "ভয়েস চ্যাট কানেক্ট হতে বেশি সময় নিচ্ছে — আবার চেষ্টা করুন"
+            }
+        }
+        joinTimeoutRunnable = task
+        mainHandler.postDelayed(task, 12_000L)
+    }
+
+    private fun cancelJoinTimeout() {
+        joinTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+        joinTimeoutRunnable = null
     }
 
     fun toggleMute() {
@@ -127,6 +211,7 @@ class VoiceChatManager(private val appContext: Context) {
     }
 
     fun leaveChannel() {
+        cancelJoinTimeout()
         try {
             rtcEngine?.leaveChannel()
         } catch (_: Throwable) {}
