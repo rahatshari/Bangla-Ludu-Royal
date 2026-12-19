@@ -153,7 +153,13 @@ class VoiceChatManager(private val appContext: Context) {
                 autoSubscribeAudio = true
                 publishMicrophoneTrack = true
             }
-            val res = engine.joinChannel("", channelName, 0, options)
+            val token = AgoraTokenBuilder.buildRtcToken(
+                appId = AGORA_APP_ID,
+                appCertificate = AGORA_APP_CERTIFICATE,
+                channelName = channelName,
+                uid = 0,
+            )
+            val res = engine.joinChannel(token, channelName, 0, options)
             if (res == 0) {
                 scheduleJoinTimeout()
             } else if (res == -17 && allowRetryOnRejected) {
@@ -245,6 +251,7 @@ class VoiceChatManager(private val appContext: Context) {
 
     companion object {
         private const val TAG = "LuduVoice"
-        const val AGORA_APP_ID = "1559a8a8937149f795b6f166db45e2cf"
+        const val AGORA_APP_ID = "1097fc408e6843559113b794360988ca"
+        const val AGORA_APP_CERTIFICATE = "1ee83477d6e94874a3e9667564400cbe"
     }
 }
