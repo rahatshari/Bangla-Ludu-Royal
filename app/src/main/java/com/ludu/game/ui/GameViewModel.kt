@@ -13,6 +13,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.ludu.game.R
 import com.ludu.game.audio.SoundEffects
+import com.ludu.game.audio.VoiceChatManager
 import com.ludu.game.data.BoardSkin
 import com.ludu.game.data.PersistedClientReconnect
 import com.ludu.game.data.PersistedHostSession
@@ -39,6 +40,9 @@ import com.ludu.game.net.HostTransport
 import com.ludu.game.net.Lan
 import com.ludu.game.net.Link
 import com.ludu.game.net.Msg
+import com.ludu.game.net.Online
+import com.ludu.game.net.OnlineFriend
+import com.ludu.game.net.OnlineInvite
 import com.ludu.game.net.ProtocolValidator
 import com.ludu.game.net.RejectReason
 import com.ludu.game.net.RoomSecurity
@@ -56,7 +60,7 @@ import kotlinx.coroutines.withContext
 
 enum class Screen { HOME, LOBBY, JOIN, GAME, RULES, SETTINGS, STATS }
 enum class Mode { LOCAL, HOST, CLIENT }
-enum class TransportKind { WIFI, BLUETOOTH }
+enum class TransportKind { WIFI, BLUETOOTH, ONLINE }
 enum class LobbyFlavor { VS_COMPUTER, PASS_AND_PLAY, TEAM_2V2, MULTIPLAYER }
 
 data class Status(@StringRes val res: Int, val arg: String = "")
@@ -286,8 +290,22 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     var status by mutableStateOf<Status?>(null)
     var hostInfo by mutableStateOf(""); private set
+    var onlineRoomCode by mutableStateOf(""); private set
     var connecting by mutableStateOf(false); private set
     var connectedCount by mutableIntStateOf(0); private set
+    val voiceChat = VoiceChatManager(app)
+
+    // PUBG-style Online Friends Presence & 10-second Live Invites
+    val myOnlineUid: String = prefs.playerUid
+    var onlineFriends by mutableStateOf<List<OnlineFriend>>(emptyList()); private set
+    var incomingInvite by mutableStateOf<OnlineInvite?>(null); private set
+    var inviteSecondsLeft by mutableIntStateOf(0); private set
+    var recentlyInvitedUids by mutableStateOf<Set<String>>(emptySet()); private set
+    var showFriendsDrawer by mutableStateOf(false)
+    private var presenceJob: Job? = null
+    private var inviteListenerJob: Job? = null
+    private var inviteCountdownJob: Job? = null
+    private var lastHandledInviteId: String = ""
 
     var needsInitialNameSetup by mutableStateOf(!prefs.hasCompletedProfileSetup); private set
     var playerName by mutableStateOf(prefs.playerName.ifBlank { app.getString(R.string.default_player_name) }); private set
@@ -355,6 +373,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     private var matchStatsRecorded = false
 
     init {
+        startOnlinePresence()
         viewModelScope.launch(Dispatchers.IO) {
             val loadedClient = persistenceMutex.withLock { sessionStore.loadClientReconnect() }
             val loadedHost = persistenceMutex.withLock { sessionStore.loadHostSession() }
@@ -491,9 +510,12 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         appInForeground = inForeground
         if (inForeground) {
             apkUpdater.onAppResumed()
+            startOnlinePresence()
             if (screen == Screen.JOIN && transportKind == TransportKind.BLUETOOTH) {
                 refreshBtEnvironmentState()
             }
+        } else {
+            stopOnlinePresence()
         }
         syncTimerPauseState()
     }
@@ -1498,6 +1520,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                     when (kind) {
                         TransportKind.WIFI -> Lan.Host(getApplication(), playerName, pinForWifi)
                         TransportKind.BLUETOOTH -> Bt.Host(getApplication())
+                        TransportKind.ONLINE -> Online.Host.create(playerName)
                     }
                 }
             } catch (e: Exception) {
@@ -1507,6 +1530,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             }
             hostTransport = transport
             hostInfo = transport.info
+            if (kind == TransportKind.ONLINE) {
+                onlineRoomCode = transport.info
+            }
             while (isActive) {
                 val link = try { transport.accept() } catch (_: Exception) { break }
                 links += link
@@ -1893,6 +1919,193 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
+    fun joinOnline(roomCode: String) {
+        val clean = roomCode.filter { it.isDigit() }
+        if (clean.length !in 4..6) {
+            status = Status(R.string.online_invalid_code)
+            return
+        }
+        pendingClientEndpoint = null
+        transportKind = TransportKind.ONLINE
+        onlineRoomCode = clean
+        join(
+            pin = "",
+            reconnectToken = "",
+            connect = { Online.connect(clean) },
+        )
+    }
+
+    fun joinVoiceChat() {
+        val code = onlineRoomCode.ifBlank { hostInfo }
+        if (code.isNotBlank()) voiceChat.joinChannel(code)
+    }
+
+    fun toggleVoiceMute() = voiceChat.toggleMute()
+    fun toggleVoiceSpeaker() = voiceChat.toggleSpeaker()
+    fun leaveVoiceChat() = voiceChat.leaveChannel()
+
+    // =================================================================== PUBG-style Online Friends & 10s Live Invites
+
+    private fun currentPresenceStatus(): String = when {
+        screen == Screen.GAME -> "IN_GAME"
+        screen == Screen.LOBBY && mode != Mode.LOCAL -> "IN_LOBBY"
+        else -> "ONLINE"
+    }
+
+    private fun currentInviteModeLabel(): String = when {
+        isTeamLuduSession -> str(R.string.mp_tab_team_ludu)
+        else -> when (rules.detectVariation()) {
+            OfflineVariation.CLASSIC -> str(R.string.variation_classic)
+            OfflineVariation.ARROW -> str(R.string.variation_arrow)
+            OfflineVariation.BLITZ -> str(R.string.variation_blitz)
+            OfflineVariation.MASTER -> str(R.string.variation_master)
+        }
+    }
+
+    fun startOnlinePresence() {
+        if (presenceJob?.isActive == true) return
+        presenceJob = viewModelScope.launch {
+            while (isActive && appInForeground) {
+                if (!needsInitialNameSetup) {
+                    val me = OnlineFriend(
+                        uid = myOnlineUid,
+                        name = playerName.trim().ifBlank { str(R.string.default_player_name) },
+                        avatar = playerAvatar,
+                        status = currentPresenceStatus(),
+                        roomCode = if (transportKind == TransportKind.ONLINE) onlineRoomCode else "",
+                    )
+                    Online.updatePresence(me)
+                    onlineFriends = Online.fetchOnlineFriends(myOnlineUid)
+                }
+                delay(14_000L)
+            }
+        }
+        inviteListenerJob?.cancel()
+        inviteListenerJob = viewModelScope.launch {
+            Online.observeInvites(
+                myUid = myOnlineUid,
+                isAlive = { isActive && appInForeground },
+                onInvite = { inv ->
+                    viewModelScope.launch(Dispatchers.Main) {
+                        handleIncomingInvite(inv)
+                    }
+                },
+            )
+        }
+    }
+
+    fun stopOnlinePresence() {
+        presenceJob?.cancel()
+        presenceJob = null
+        inviteListenerJob?.cancel()
+        inviteListenerJob = null
+        Online.setOfflineAsync(myOnlineUid)
+    }
+
+    fun refreshOnlineFriends() {
+        viewModelScope.launch {
+            if (!needsInitialNameSetup) {
+                val me = OnlineFriend(
+                    uid = myOnlineUid,
+                    name = playerName.trim().ifBlank { str(R.string.default_player_name) },
+                    avatar = playerAvatar,
+                    status = currentPresenceStatus(),
+                    roomCode = if (transportKind == TransportKind.ONLINE) onlineRoomCode else "",
+                )
+                Online.updatePresence(me)
+            }
+            onlineFriends = Online.fetchOnlineFriends(myOnlineUid)
+        }
+    }
+
+    fun inviteFriend(friend: OnlineFriend) {
+        if (friend.uid.isBlank() || friend.uid in recentlyInvitedUids) return
+        recentlyInvitedUids = recentlyInvitedUids + friend.uid
+        viewModelScope.launch {
+            // Auto-create an Online room if not already hosting one
+            if (!(mode == Mode.HOST && transportKind == TransportKind.ONLINE)) {
+                prepareStandardMultiplayerRules()
+                startHosting(TransportKind.ONLINE)
+                var waited = 0
+                while (onlineRoomCode.isBlank() && waited < 6000) {
+                    delay(150L)
+                    waited += 150
+                }
+            }
+            val code = onlineRoomCode
+            if (code.isBlank()) {
+                recentlyInvitedUids = recentlyInvitedUids - friend.uid
+                return@launch
+            }
+            val inv = OnlineInvite(
+                id = "inv_${System.currentTimeMillis()}_${myOnlineUid.takeLast(4)}",
+                fromUid = myOnlineUid,
+                fromName = playerName.trim().ifBlank { str(R.string.default_player_name) },
+                fromAvatar = playerAvatar,
+                roomCode = code,
+                modeLabel = currentInviteModeLabel(),
+            )
+            val ok = Online.sendInvite(friend.uid, inv)
+            if (ok) {
+                status = Status(R.string.invite_sent_toast, friend.name)
+                showFriendsDrawer = false
+            } else {
+                status = Status(R.string.invite_failed_toast)
+            }
+            delay(Online.INVITE_TTL_MS)
+            recentlyInvitedUids = recentlyInvitedUids - friend.uid
+        }
+    }
+
+    private fun handleIncomingInvite(inv: OnlineInvite) {
+        if (inv.id == lastHandledInviteId || inv.fromUid == myOnlineUid) return
+        if (screen == Screen.GAME || needsInitialNameSetup) return
+        val ageMs = System.currentTimeMillis() - inv.sentAt
+        if (ageMs > 20_000L) {
+            lastHandledInviteId = inv.id
+            viewModelScope.launch { Online.clearInvite(myOnlineUid) }
+            return
+        }
+        incomingInvite = inv
+        inviteSecondsLeft = 10
+        inviteCountdownJob?.cancel()
+        inviteCountdownJob = viewModelScope.launch {
+            for (sec in 10 downTo 1) {
+                inviteSecondsLeft = sec
+                delay(1_000L)
+            }
+            inviteSecondsLeft = 0
+            if (incomingInvite?.id == inv.id) {
+                lastHandledInviteId = inv.id
+                incomingInvite = null
+                Online.clearInvite(myOnlineUid)
+            }
+        }
+    }
+
+    fun acceptIncomingInvite() {
+        val inv = incomingInvite ?: return
+        lastHandledInviteId = inv.id
+        inviteCountdownJob?.cancel()
+        incomingInvite = null
+        inviteSecondsLeft = 0
+        showFriendsDrawer = false
+        viewModelScope.launch { Online.clearInvite(myOnlineUid) }
+        if (mode != Mode.LOCAL || screen == Screen.LOBBY) {
+            leave(preserveReconnect = false, wipeDiskSession = true, targetScreen = Screen.JOIN)
+        }
+        joinOnline(inv.roomCode)
+    }
+
+    fun declineIncomingInvite() {
+        val inv = incomingInvite ?: return
+        lastHandledInviteId = inv.id
+        inviteCountdownJob?.cancel()
+        incomingInvite = null
+        inviteSecondsLeft = 0
+        viewModelScope.launch { Online.clearInvite(myOnlineUid) }
+    }
+
     private fun join(
         pin: String,
         reconnectToken: String,
@@ -2154,6 +2367,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         chatExpiryJobs.clear()
         chatBubbles.clear()
         undoController.clear()
+        voiceChat.leaveChannel()
+        onlineRoomCode = ""
         stopDiscovery()
         swapSelection = null
         val toClose = links.toList() + listOfNotNull(clientLink)
@@ -2200,6 +2415,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         // Do NOT wipe encrypted disk sessions on ViewModel disposal / OS process kill so
         // persistent client reconnection & host process recovery succeed on next launch!
         leave(preserveReconnect = true, wipeDiskSession = false)
+        stopOnlinePresence()
+        voiceChat.destroy()
         sfx.release()
         super.onCleared()
     }

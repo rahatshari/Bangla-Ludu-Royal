@@ -52,6 +52,16 @@ class Prefs(context: Context) {
         get() = sp.getString("avatar", null) ?: "👑"
         set(v) = sp.edit().putString("avatar", v).apply()
 
+    /** Stable unique player ID generated once per install for online friend presence & invites. */
+    val playerUid: String
+        get() {
+            val existing = sp.getString("playerUid", null)
+            if (!existing.isNullOrBlank()) return existing
+            val fresh = "u_" + java.util.UUID.randomUUID().toString().replace("-", "").take(12)
+            sp.edit().putString("playerUid", fresh).apply()
+            return fresh
+        }
+
     var autoMove: Boolean
         get() = sp.getBoolean("autoMove", true)
         set(v) = sp.edit().putBoolean("autoMove", v).apply()

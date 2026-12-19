@@ -212,8 +212,8 @@ class ApkDownloadManager(
         } catch (_: Exception) {
             null
         }
-        installedVersionName = pkgInfo?.versionName ?: "2.7.0"
-        installedVersionCode = pkgInfo?.let { PackageInfoCompat.getLongVersionCode(it).toInt() } ?: 20700
+        installedVersionName = pkgInfo?.versionName ?: "2.8.0"
+        installedVersionCode = pkgInfo?.let { PackageInfoCompat.getLongVersionCode(it).toInt() } ?: 20800
         refreshExistingDownloadedApk()
         if (autoUpdateEnabled) {
             checkLatestVersion(silent = true, force = true)

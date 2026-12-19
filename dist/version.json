@@ -1,7 +1,7 @@
 {
-  "versionCode": 20700,
-  "versionName": "2.7.0",
+  "versionCode": 20800,
+  "versionName": "2.8.0",
   "apkUrl": "https://github.com/rahatshari/Bangla-Ludu-Royal/releases/latest/download/Bangla-Ludu-Royal.apk",
-  "notesBn": "v2.7.0: আধুনিক Fair Dice Engine (সবার জন্য ব্যালান্সড দান ও ঘর থেকে বের হওয়ার সুরক্ষা), কম্পিউটারের সাথে খেলায় ক্লাসিক/অ্যারো/ব্লিটজ/মাস্টার ও টিম আপ, Wi-Fi/Bluetooth লবিতে সাধারণ ও টিম লুডু সিলেকশন এবং টিম লুডুর ভেতরে আলাদা আঞ্চলিক নিয়মের অপশন।",
-  "notesEn": "v2.7.0: Modern Fair Dice Engine (balanced per-player bag + yard-escape pity + streak smoothing), Classic/Arrow/Blitz/Master & Team Up in Vs Computer and Wi-Fi/Bluetooth, direct Team Ludo with dedicated regional rules settings."
+  "notesBn": "v2.8.0: অনলাইন মাল্টিপ্লেয়ার (৫ সংখ্যার রুম কোড দিয়ে দূরের বন্ধুদের সাথে খেলা), Agora রিয়েল-টাইম ভয়েস চ্যাট (মাইক মিউট/স্পিকার) এবং PUBG-স্টাইলের অনলাইন বন্ধু সাইড লিস্ট ও ১০ সেকেন্ডের লাইভ ইনভাইট সিস্টেম।",
+  "notesEn": "v2.8.0: Online Multiplayer (5-digit room codes over Firebase RTDB), Agora real-time Voice Chat (mic mute/speaker), and PUBG-style Online Friends side list with 10-second live game invites."
 }

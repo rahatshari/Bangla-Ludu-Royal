@@ -179,6 +179,26 @@ private fun App(vm: GameViewModel) {
         if (missing.isEmpty()) continueBt() else btPerms.launch(missing.toTypedArray())
     }
 
+    // ---- Voice Chat: RECORD_AUDIO runtime permission helper
+    var pendingVoice by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val micPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val action = pendingVoice
+        pendingVoice = null
+        if (granted) {
+            action?.invoke()
+        } else {
+            vm.status = Status(R.string.voice_permission_needed)
+        }
+    }
+    fun withMicrophone(action: () -> Unit) {
+        if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            action()
+        } else {
+            pendingVoice = action
+            micPerm.launch(android.Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
     // ---- status messages
     val status = vm.status
     val statusText = status?.let { context.getString(it.res, it.arg) }
@@ -217,15 +237,22 @@ private fun App(vm: GameViewModel) {
                     onHostBt = { withBluetooth(discoverable = true) { vm.startHosting(TransportKind.BLUETOOTH) } },
                     onJoinWifi = { vm.openJoin(TransportKind.WIFI) },
                     onJoinBt = { withBluetooth(discoverable = false) { vm.openJoin(TransportKind.BLUETOOTH); vm.startBtScan() } },
+                    onHostOnline = { vm.startHosting(TransportKind.ONLINE) },
+                    onJoinOnline = { vm.openJoin(TransportKind.ONLINE) },
                 )
                 Screen.LOBBY -> LobbyScreen(
                     vm = vm,
                     onBackRequest = {
                         if (vm.shouldConfirmLeave) showLeave = true else vm.goHome()
                     },
+                    onRequestVoiceJoin = { withMicrophone { vm.joinVoiceChat() } },
                 )
                 Screen.JOIN -> JoinScreen(vm, onScanBt = { withBluetooth(discoverable = false) { vm.startBtScan() } })
-                Screen.GAME -> GameScreen(vm, onLeaveRequest = { showLeave = true })
+                Screen.GAME -> GameScreen(
+                    vm = vm,
+                    onLeaveRequest = { showLeave = true },
+                    onRequestVoiceJoin = { withMicrophone { vm.joinVoiceChat() } },
+                )
                 Screen.RULES -> RulesScreen(vm)
                 Screen.STATS -> StatsScreen(vm)
                 Screen.SETTINGS -> SettingsScreen(
@@ -241,6 +268,12 @@ private fun App(vm: GameViewModel) {
             }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))
+        if (vm.showFriendsDrawer) {
+            com.ludu.game.ui.OnlineFriendsSideDrawer(vm)
+        }
+        if (vm.incomingInvite != null && !vm.needsInitialNameSetup) {
+            com.ludu.game.ui.IncomingInvitePopup(vm)
+        }
     }
 
     if (vm.needsInitialNameSetup) {

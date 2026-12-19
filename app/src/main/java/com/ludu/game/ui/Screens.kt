@@ -319,7 +319,7 @@ private fun handleBottomNav(tab: BottomNavTab, vm: GameViewModel) {
 
 // =================================================================== Home Screen (Phase 2.2: Zero Duplicates, 5 Distinct Modes)
 
-private enum class HomeHubModal { NONE, TEAM_2V2, WIFI, BLUETOOTH }
+private enum class HomeHubModal { NONE, TEAM_2V2, WIFI, BLUETOOTH, ONLINE }
 
 @Composable
 fun HomeScreen(
@@ -328,6 +328,8 @@ fun HomeScreen(
     onHostBt: () -> Unit,
     onJoinWifi: () -> Unit,
     onJoinBt: () -> Unit,
+    onHostOnline: () -> Unit = {},
+    onJoinOnline: () -> Unit = {},
 ) {
     val stats = vm.stats
     val bengaliDigits = isBanglaLocale()
@@ -346,6 +348,15 @@ fun HomeScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(Modifier.fillMaxWidth()) {
+                OnlineFriendsTopButton(
+                    onlineCount = vm.onlineFriends.size,
+                    bengaliDigits = bengaliDigits,
+                    onClick = {
+                        vm.refreshOnlineFriends()
+                        vm.showFriendsDrawer = true
+                    },
+                    modifier = Modifier.align(Alignment.TopStart),
+                )
                 BanglaLuduRoyal3DLogo(
                     topRibbonText = stringResource(R.string.brand_title_top),
                     mainLogoText = stringResource(R.string.brand_title_main),
@@ -467,6 +478,22 @@ fun HomeScreen(
                 )
             }
 
+            // Row 4: Online Multiplayer (Play with distant friends + Agora Voice Chat!)
+            Glossy3DModeCard(
+                title = stringResource(R.string.mode_card_online),
+                subtitleText = stringResource(R.string.mode_card_online_sub),
+                kind = ModeIllustrationKind.WIFI,
+                topColor = Color(0xFF22D3EE),
+                bottomColor = Color(0xFF0284C7),
+                lipColor = Color(0xFF0C4A6E),
+                borderColor = Color(0xFFA5F3FC),
+                textOutlineColor = Color(0xFF082F49),
+                badgeText = "🎤 LIVE",
+                horizontalLayout = true,
+                onClick = { vm.prepareStandardMultiplayerRules(); activeModal = HomeHubModal.ONLINE },
+                modifier = Modifier.fillMaxWidth(),
+            )
+
             Spacer(Modifier.height(4.dp))
         }
 
@@ -510,6 +537,14 @@ fun HomeScreen(
             isWifi = false,
             onHost = { activeModal = HomeHubModal.NONE; onHostBt() },
             onJoin = { activeModal = HomeHubModal.NONE; onJoinBt() },
+            onDismiss = { activeModal = HomeHubModal.NONE },
+        )
+        HomeHubModal.ONLINE -> MultiplayerHub3DDialog(
+            title = stringResource(R.string.mp_hub_online_title),
+            subtitle = stringResource(R.string.online_help),
+            isWifi = true,
+            onHost = { activeModal = HomeHubModal.NONE; onHostOnline() },
+            onJoin = { activeModal = HomeHubModal.NONE; onJoinOnline() },
             onDismiss = { activeModal = HomeHubModal.NONE },
         )
         HomeHubModal.NONE -> {}
@@ -562,6 +597,339 @@ private fun CompactProfileAvatarButton(
             outlineWidthPx = 3.5f,
             maxLines = 1,
         )
+    }
+}
+
+@Composable
+private fun OnlineFriendsTopButton(
+    onlineCount: Int,
+    bengaliDigits: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier
+            .widthIn(max = 84.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(4.dp),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Box(
+                Modifier
+                    .size(52.dp)
+                    .shadow(6.dp, CircleShape)
+                    .clip(CircleShape)
+                    .background(Brush.verticalGradient(listOf(Color(0xFF065F46), Color(0xFF064E3B))))
+                    .border(2.5.dp, Brush.verticalGradient(listOf(Color(0xFF6EE7B7), Color(0xFF10B981))), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Filled.Groups, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
+            }
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(if (onlineCount > 0) Color(0xFF22C55E) else Color(0xFF475569))
+                    .border(1.5.dp, Color.White, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = onlineCount.formatLocalized(bengaliDigits),
+                    color = Color.White,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+            }
+        }
+        Spacer(Modifier.height(3.dp))
+        OutlinedGameText(
+            text = stringResource(R.string.online_friends_btn),
+            fontSize = 11.sp,
+            outlineWidthPx = 3.5f,
+            maxLines = 1,
+        )
+    }
+}
+
+/** PUBG-style slide-out side panel listing online friends with 1-tap Invite buttons. */
+@Composable
+fun OnlineFriendsSideDrawer(vm: GameViewModel) {
+    val bengaliDigits = isBanglaLocale()
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.55f))
+            .clickable { vm.showFriendsDrawer = false },
+    ) {
+        Column(
+            Modifier
+                .align(Alignment.CenterStart)
+                .fillMaxHeight()
+                .width(296.dp)
+                .shadow(16.dp, RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp))
+                .clip(RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp))
+                .background(Brush.verticalGradient(listOf(Color(0xFF133378), Color(0xFF081A45))))
+                .border(2.dp, LudoColors.GoldLight, RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp))
+                .clickable(enabled = false) {}
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(Modifier.size(10.dp).clip(CircleShape).background(Color(0xFF4ADE80)))
+                    OutlinedGameText(
+                        text = "${stringResource(R.string.online_friends_title)} (${vm.onlineFriends.size.formatLocalized(bengaliDigits)})",
+                        fontSize = 15.sp,
+                        fillColor = Color(0xFFFFF59D),
+                        textAlign = TextAlign.Start,
+                    )
+                }
+                IconButton(onClick = { vm.showFriendsDrawer = false }, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Filled.Close, contentDescription = null, tint = Color.White)
+                }
+            }
+
+            HorizontalDivider(color = Color.White.copy(alpha = 0.16f))
+
+            if (vm.onlineFriends.isEmpty()) {
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(R.string.online_friends_empty),
+                        color = Color(0xFFBAE6FD),
+                        fontSize = 13.sp,
+                        textAlign = TextAlign.Center,
+                        lineHeight = 19.sp,
+                    )
+                }
+            } else {
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    vm.onlineFriends.forEach { friend ->
+                        val isInGame = friend.status == "IN_GAME"
+                        val alreadyInvited = friend.uid in vm.recentlyInvitedUids
+                        val statusColor = when (friend.status) {
+                            "IN_GAME" -> Color(0xFFF87171)
+                            "IN_LOBBY" -> Color(0xFFFBBF24)
+                            else -> Color(0xFF4ADE80)
+                        }
+                        val statusTextRes = when (friend.status) {
+                            "IN_GAME" -> R.string.friend_status_game
+                            "IN_LOBBY" -> R.string.friend_status_lobby
+                            else -> R.string.friend_status_online
+                        }
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0xFF071638))
+                                .border(1.2.dp, Color(0xFF38BDF8).copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.BottomEnd) {
+                                Box(
+                                    Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF1E3A8A))
+                                        .border(1.8.dp, LudoColors.GoldLight, CircleShape),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(friend.avatar, fontSize = 20.sp)
+                                }
+                                Box(
+                                    Modifier
+                                        .size(11.dp)
+                                        .clip(CircleShape)
+                                        .background(statusColor)
+                                        .border(1.5.dp, Color(0xFF071638), CircleShape),
+                                )
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = friend.name,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = stringResource(statusTextRes),
+                                    color = statusColor,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                            Royal3DChip(
+                                label = stringResource(if (alreadyInvited) R.string.invited_btn else R.string.invite_btn),
+                                selected = !alreadyInvited && !isInGame,
+                                enabled = !alreadyInvited && !isInGame,
+                                onClick = { vm.inviteFriend(friend) },
+                            )
+                        }
+                    }
+                }
+            }
+
+            Glossy3DButton(
+                text = "↻ রিফ্রেশ করুন",
+                onClick = vm::refreshOnlineFriends,
+                modifier = Modifier.fillMaxWidth(),
+                topColor = Color(0xFF38BDF8),
+                bottomColor = Color(0xFF0284C7),
+                lipColor = Color(0xFF075985),
+                borderColor = Color(0xFFBAE6FD),
+                textOutlineColor = Color(0xFF082F49),
+                height = 42.dp,
+                fontSize = 13.5.sp,
+            )
+        }
+    }
+}
+
+/** PUBG-style 10-second live incoming invite overlay with Accept / Decline and countdown progress bar. */
+@Composable
+fun IncomingInvitePopup(vm: GameViewModel) {
+    val inv = vm.incomingInvite ?: return
+    val secLeft = vm.inviteSecondsLeft.coerceIn(0, 10)
+    val bengaliDigits = isBanglaLocale()
+    val frac = (secLeft / 10f).coerceIn(0f, 1f)
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .padding(horizontal = 14.dp, vertical = 14.dp),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Royal3DPanel(
+            modifier = Modifier
+                .widthIn(max = 420.dp)
+                .fillMaxWidth(),
+            topColor = Color(0xFF1E3A8A),
+            bottomColor = Color(0xFF0A1D47),
+            borderColor = LudoColors.GoldLight,
+            cornerRadius = 20.dp,
+            contentPadding = PaddingValues(14.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF091533))
+                        .border(2.dp, LudoColors.GoldLight, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(inv.fromAvatar, fontSize = 24.sp)
+                }
+                Column(Modifier.weight(1f)) {
+                    OutlinedGameText(
+                        text = stringResource(R.string.incoming_invite_title),
+                        fontSize = 14.5.sp,
+                        fillColor = Color(0xFFFFF59D),
+                        textAlign = TextAlign.Start,
+                    )
+                    Text(
+                        text = stringResource(R.string.incoming_invite_msg, inv.fromName),
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    if (inv.modeLabel.isNotBlank()) {
+                        Text(
+                            text = "🎲 ${inv.modeLabel}",
+                            color = Color(0xFF7DD3FC),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF78350F))
+                        .border(1.5.dp, LudoColors.GoldLight, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.invite_seconds_left, secLeft.formatLocalized(bengaliDigits)),
+                        color = Color(0xFFFFF59D),
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 12.5.sp,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            // Live 10-second shrinking countdown bar
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color(0xFF040D26)),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(frac)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(50))
+                        .background(Brush.horizontalGradient(listOf(Color(0xFF4ADE80), Color(0xFFFACC15), Color(0xFFEF4444)))),
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Glossy3DButton(
+                    text = stringResource(R.string.invite_decline_btn),
+                    onClick = vm::declineIncomingInvite,
+                    modifier = Modifier.weight(1f),
+                    topColor = Color(0xFFF87171),
+                    bottomColor = Color(0xFFDC2626),
+                    lipColor = Color(0xFF991B1B),
+                    borderColor = Color(0xFFFECACA),
+                    textOutlineColor = Color(0xFF450A0A),
+                    height = 44.dp,
+                    fontSize = 14.sp,
+                )
+                Glossy3DButton(
+                    text = stringResource(R.string.invite_accept_btn),
+                    onClick = vm::acceptIncomingInvite,
+                    modifier = Modifier.weight(1f),
+                    topColor = Color(0xFF4ADE80),
+                    bottomColor = Color(0xFF16A34A),
+                    lipColor = Color(0xFF14532D),
+                    borderColor = Color(0xFFBBF7D0),
+                    textOutlineColor = Color(0xFF052E16),
+                    height = 44.dp,
+                    fontSize = 14.sp,
+                )
+            }
+        }
     }
 }
 
@@ -1504,7 +1872,11 @@ private fun ColorTokenBadge3D(
 // =================================================================== Mode-Specific 3D Lobby Screen (Solo & 2v2 Team across Friends, Wi-Fi & Bluetooth!)
 
 @Composable
-fun LobbyScreen(vm: GameViewModel, onBackRequest: () -> Unit = vm::goHome) {
+fun LobbyScreen(
+    vm: GameViewModel,
+    onBackRequest: () -> Unit = vm::goHome,
+    onRequestVoiceJoin: () -> Unit = {},
+) {
     if (vm.mode == Mode.LOCAL && (vm.lobbyFlavor == LobbyFlavor.PASS_AND_PLAY || vm.lobbyFlavor == LobbyFlavor.VS_COMPUTER)) {
         PassAndPlaySetupScreen(vm = vm, onBackRequest = onBackRequest)
         return
@@ -1537,6 +1909,58 @@ fun LobbyScreen(vm: GameViewModel, onBackRequest: () -> Unit = vm::goHome) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (vm.hostInfo.isEmpty()) {
                             Text(stringResource(R.string.host_starting), color = Color.White, fontWeight = FontWeight.Bold)
+                        } else if (vm.transportKind == TransportKind.ONLINE) {
+                            Text(
+                                stringResource(R.string.online_host_help),
+                                color = Color(0xFFE0F2FE),
+                                fontSize = 13.sp,
+                            )
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(Brush.horizontalGradient(listOf(Color(0xFF0C4A6E), Color(0xFF0369A1), Color(0xFF0C4A6E))))
+                                    .border(1.8.dp, LudoColors.GoldLight, RoundedCornerShape(16.dp))
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                OutlinedGameText(
+                                    text = stringResource(R.string.online_room_code_label),
+                                    fontSize = 13.sp,
+                                    fillColor = Color(0xFFFFF59D),
+                                    textAlign = TextAlign.Start,
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    vm.hostInfo.toLocalizedDigits(bengaliDigits).forEach { ch ->
+                                        Box(
+                                            Modifier
+                                                .size(32.dp, 38.dp)
+                                                .clip(RoundedCornerShape(9.dp))
+                                                .background(Color(0xFF091533))
+                                                .border(1.5.dp, LudoColors.Gold, RoundedCornerShape(9.dp)),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            OutlinedGameText(text = ch.toString(), fontSize = 17.sp, fillColor = LudoColors.GoldLight)
+                                        }
+                                    }
+                                }
+                            }
+                            Glossy3DButton(
+                                text = stringResource(R.string.invite_friends_lobby_btn),
+                                onClick = {
+                                    vm.refreshOnlineFriends()
+                                    vm.showFriendsDrawer = true
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                topColor = Color(0xFF34D399),
+                                bottomColor = Color(0xFF059669),
+                                lipColor = Color(0xFF065F46),
+                                borderColor = Color(0xFFA7F3D0),
+                                textOutlineColor = Color(0xFF043927),
+                                height = 42.dp,
+                                fontSize = 13.5.sp,
+                            )
                         } else {
                             Text(
                                 if (vm.transportKind == TransportKind.WIFI) {
@@ -1718,6 +2142,13 @@ fun LobbyScreen(vm: GameViewModel, onBackRequest: () -> Unit = vm::goHome) {
                 }
 
                 vm.mode != Mode.LOCAL -> {
+                    if (vm.transportKind == TransportKind.ONLINE) {
+                        VoiceChatBar3D(
+                            vm = vm,
+                            onRequestJoin = onRequestVoiceJoin,
+                            compact = false,
+                        )
+                    }
                     val isHost = vm.mode == Mode.HOST
                     val currentVar = vm.rules.detectVariation()
                     val varDescRes = when (currentVar) {
@@ -2160,8 +2591,15 @@ private fun SeatRow3D(
 @Composable
 fun JoinScreen(vm: GameViewModel, onScanBt: () -> Unit) {
     val wifi = vm.transportKind == TransportKind.WIFI
+    val online = vm.transportKind == TransportKind.ONLINE
     ScreenScaffold(
-        stringResource(if (wifi) R.string.join_title_wifi else R.string.join_title_bt),
+        stringResource(
+            when {
+                online -> R.string.online_join_title
+                wifi -> R.string.join_title_wifi
+                else -> R.string.join_title_bt
+            },
+        ),
         onBack = vm::goHome,
     ) {
         if (wifi) {
@@ -2188,7 +2626,129 @@ fun JoinScreen(vm: GameViewModel, onScanBt: () -> Unit) {
                     }
                 }
             }
-            if (wifi) WifiJoin3D(vm) else BtJoin3D(vm, onScanBt)
+            when {
+                online -> OnlineJoin3D(vm)
+                wifi -> WifiJoin3D(vm)
+                else -> BtJoin3D(vm, onScanBt)
+            }
+        }
+    }
+}
+
+@Composable
+private fun OnlineJoin3D(vm: GameViewModel) {
+    var code by rememberSaveable { mutableStateOf("") }
+    Royal3DPanel(modifier = Modifier.fillMaxWidth(), borderColor = Color(0xFF22D3EE)) {
+        OutlinedGameText(
+            text = stringResource(R.string.online_room_code_label),
+            fontSize = 15.5.sp,
+            fillColor = Color(0xFFFFF59D),
+            textAlign = TextAlign.Start,
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            stringResource(R.string.online_help),
+            color = Color(0xFFBAE6FD),
+            fontSize = 12.5.sp,
+        )
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(
+            value = code,
+            onValueChange = { code = it.filter { ch -> ch.isDigit() }.take(6) },
+            singleLine = true,
+            label = { Text(stringResource(R.string.online_room_code_label)) },
+            placeholder = { Text(stringResource(R.string.online_room_code_hint)) },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.fillMaxWidth(),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = Color.White,
+                unfocusedTextColor = Color.White,
+                focusedBorderColor = LudoColors.GoldLight,
+                unfocusedBorderColor = Color(0xFF38BDF8),
+                focusedLabelColor = LudoColors.GoldLight,
+                unfocusedLabelColor = Color(0xFFBAE6FD),
+                cursorColor = LudoColors.GoldLight,
+            ),
+        )
+        Spacer(Modifier.height(14.dp))
+        Glossy3DButton(
+            text = stringResource(R.string.online_join_btn),
+            enabled = !vm.connecting && code.length in 4..6,
+            onClick = { vm.joinOnline(code) },
+            modifier = Modifier.fillMaxWidth(),
+            topColor = Color(0xFF4ADE80),
+            bottomColor = Color(0xFF16A34A),
+            lipColor = Color(0xFF14532D),
+            borderColor = Color(0xFFBBF7D0),
+            textOutlineColor = Color(0xFF052E16),
+            height = 52.dp,
+            fontSize = 17.sp,
+        )
+    }
+}
+
+@Composable
+private fun VoiceChatBar3D(
+    vm: GameViewModel,
+    onRequestJoin: () -> Unit,
+    compact: Boolean,
+) {
+    val vc = vm.voiceChat
+    val bengaliDigits = isBanglaLocale()
+    Royal3DPanel(
+        modifier = Modifier.fillMaxWidth(),
+        topColor = Color(0xFF0C4A6E),
+        bottomColor = Color(0xFF082F49),
+        borderColor = if (vc.isJoined) Color(0xFF4ADE80) else Color(0xFF38BDF8),
+        cornerRadius = if (compact) 14.dp else 18.dp,
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = if (compact) 6.dp else 10.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                OutlinedGameText(
+                    text = if (vc.isJoined) {
+                        "🎤 ${stringResource(R.string.voice_live_count, (vc.remotePeerCount + 1).formatLocalized(bengaliDigits))}"
+                    } else if (vc.isConnecting) {
+                        "🎤 ${stringResource(R.string.voice_connecting)}"
+                    } else {
+                        "🎤 ${stringResource(R.string.voice_chat_title)}"
+                    },
+                    fontSize = if (compact) 12.sp else 13.5.sp,
+                    fillColor = if (vc.isJoined) Color(0xFF86EFAC) else Color(0xFFFFF59D),
+                    textAlign = TextAlign.Start,
+                )
+                vc.errorMessage?.let { err ->
+                    Text(err, color = Color(0xFFFCA5A5), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            if (!vc.isJoined) {
+                Royal3DChip(
+                    label = stringResource(R.string.voice_join_btn),
+                    selected = true,
+                    enabled = !vc.isConnecting,
+                    onClick = onRequestJoin,
+                )
+            } else {
+                Royal3DChip(
+                    label = if (vc.isMuted) "🔇 ${stringResource(R.string.voice_mic_muted)}" else "🎤 ${stringResource(R.string.voice_mic_on)}",
+                    selected = !vc.isMuted,
+                    onClick = vm::toggleVoiceMute,
+                )
+                Royal3DChip(
+                    label = if (vc.isSpeakerOn) "🔊" else "🔈",
+                    selected = vc.isSpeakerOn,
+                    onClick = vm::toggleVoiceSpeaker,
+                )
+                Royal3DChip(
+                    label = "✕",
+                    selected = false,
+                    onClick = vm::leaveVoiceChat,
+                )
+            }
         }
     }
 }
@@ -2458,7 +3018,11 @@ private fun BtJoin3D(vm: GameViewModel, onScan: () -> Unit) {
 // =================================================================== Clean Per-Court 3D Dice Game Arena (Zero Turn-Transfer Animation!)
 
 @Composable
-fun GameScreen(vm: GameViewModel, onLeaveRequest: () -> Unit) {
+fun GameScreen(
+    vm: GameViewModel,
+    onLeaveRequest: () -> Unit,
+    onRequestVoiceJoin: () -> Unit = {},
+) {
     val state = vm.game ?: return
     val seats = vm.gameSeats
     val bengaliDigits = isBanglaLocale()
@@ -2562,6 +3126,9 @@ fun GameScreen(vm: GameViewModel, onLeaveRequest: () -> Unit) {
                         onOpenChat = { showChatSheet = true },
                         onOpenHostPlayers = { showHostPlayersDialog = true },
                     )
+                    if (vm.mode != Mode.LOCAL && vm.transportKind == TransportKind.ONLINE) {
+                        VoiceChatBar3D(vm = vm, onRequestJoin = onRequestVoiceJoin, compact = true)
+                    }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CourtDicePod3D(
                             courtColor = PlayerColor.RED,
@@ -2635,6 +3202,9 @@ fun GameScreen(vm: GameViewModel, onLeaveRequest: () -> Unit) {
                     onOpenChat = { showChatSheet = true },
                     onOpenHostPlayers = { showHostPlayersDialog = true },
                 )
+                if (vm.mode != Mode.LOCAL && vm.transportKind == TransportKind.ONLINE) {
+                    VoiceChatBar3D(vm = vm, onRequestJoin = onRequestVoiceJoin, compact = true)
+                }
 
                 val viewQuarterTurns = quarterTurnsToBottomRight(vm.myPrimaryCourtColor)
                 val topLeftColor = courtColorAtCorner(ScreenCorner.TOP_LEFT, viewQuarterTurns)

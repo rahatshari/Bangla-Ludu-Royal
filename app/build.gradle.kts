@@ -5,7 +5,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
-fun computeVersionCodeFromName(verName: String, fallback: Int = 20700): Int {
+fun computeVersionCodeFromName(verName: String, fallback: Int = 20800): Int {
     val parts = verName.trim().removePrefix("v").removePrefix("V")
         .split('.', '-', '_')
         .mapNotNull { it.toIntOrNull() }
@@ -17,8 +17,8 @@ fun computeVersionCodeFromName(verName: String, fallback: Int = 20700): Int {
 }
 
 val rawReleaseTag = (project.findProperty("releaseTag") as? String)?.trim().orEmpty()
-val resolvedVersionName = rawReleaseTag.removePrefix("v").removePrefix("V").ifBlank { "2.7.0" }
-val resolvedVersionCode = computeVersionCodeFromName(resolvedVersionName, fallback = 20700)
+val resolvedVersionName = rawReleaseTag.removePrefix("v").removePrefix("V").ifBlank { "2.8.0" }
+val resolvedVersionCode = computeVersionCodeFromName(resolvedVersionName, fallback = 20800)
 
 android {
     namespace = "com.ludu.game"
@@ -30,6 +30,9 @@ android {
         targetSdk = 35
         versionCode = resolvedVersionCode
         versionName = resolvedVersionName
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
     }
 
     signingConfigs {
@@ -100,6 +103,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     // Peer-reviewed RFC 8236 J-PAKE (Password-Authenticated Key Exchange) eliminating offline PIN attacks
     implementation("org.bouncycastle:bcprov-jdk18on:1.80")
+    // Agora Voice-only SDK for crystal-clear real-time voice chat with friends
+    implementation("io.agora.rtc:voice-sdk:4.4.1")
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     testImplementation("junit:junit:4.13.2")
