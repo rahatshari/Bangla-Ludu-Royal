@@ -374,4 +374,13 @@
     <string name="invite_decline_btn">✕ Decline</string>
     <string name="invite_seconds_left">%1$ss</string>
     <string name="invite_friends_lobby_btn">👥 Invite Online Friends</string>
+    <string name="auto_joining_lobby_toast">Joining %1$s\'s lobby…</string>
+    <string name="online_hub_title">Play Online</string>
+    <string name="online_create_room_btn">+ Create Room</string>
+    <string name="online_count_badge">%1$s Online</string>
+    <string name="online_auto_lobby_tip">As soon as your friend accepts, they jump straight into your lobby.</string>
+    <string name="online_join_code_title">Join with Room Code</string>
+    <string name="rematch_ready_status">Play Again: %1$s/%2$s Ready ✓</string>
+    <string name="rematch_waiting_btn">Waiting…</string>
+    <string name="player_offline_board_banner">%1$s went offline!</string>
 </resources>

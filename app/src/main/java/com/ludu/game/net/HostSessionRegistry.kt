@@ -239,7 +239,18 @@ class HostSessionRegistry(
             }
         }
 
-        val emptyIdx = lobbySeats.indexOfFirst { it.type == SeatType.EMPTY }
+        val occupiedSeats = lobbySeats.filter { it.type != SeatType.EMPTY }
+        val preferredOppositeIdx = if (occupiedSeats.size == 1) {
+            val oppositeColor = occupiedSeats.first().color.partner
+            lobbySeats.indexOfFirst { it.color == oppositeColor && it.type == SeatType.EMPTY }
+        } else {
+            -1
+        }
+        val emptyIdx = if (preferredOppositeIdx >= 0) {
+            preferredOppositeIdx
+        } else {
+            lobbySeats.indexOfFirst { it.type == SeatType.EMPTY }
+        }
         if (emptyIdx < 0) {
             return HelloOutcome.Rejected(RejectReason.FULL)
         }

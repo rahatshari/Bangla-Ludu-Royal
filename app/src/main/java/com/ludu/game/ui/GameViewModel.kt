@@ -58,7 +58,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-enum class Screen { HOME, LOBBY, JOIN, GAME, RULES, SETTINGS, STATS }
+enum class Screen { HOME, ONLINE_HUB, LOBBY, JOIN, GAME, RULES, SETTINGS, STATS }
 enum class Mode { LOCAL, HOST, CLIENT }
 enum class TransportKind { WIFI, BLUETOOTH, ONLINE }
 enum class LobbyFlavor { VS_COMPUTER, PASS_AND_PLAY, TEAM_2V2, MULTIPLAYER }
@@ -302,6 +302,17 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     var inviteSecondsLeft by mutableIntStateOf(0); private set
     var recentlyInvitedUids by mutableStateOf<Set<String>>(emptySet()); private set
     var showFriendsDrawer by mutableStateOf(false)
+    var rematchReadyIds by mutableStateOf<Set<String>>(emptySet()); private set
+    var rematchTotalCount by mutableIntStateOf(0); private set
+    val hasVotedRematch: Boolean get() = myClientId.isNotEmpty() && myClientId in rematchReadyIds
+    val offlinePlayerNames: List<String>
+        get() = if (mode == Mode.LOCAL) {
+            emptyList()
+        } else {
+            gameSeats
+                .filter { it.type == SeatType.AI && it.owner.startsWith("c") }
+                .map { it.name.substringBefore(" (").trim().ifBlank { it.name } }
+        }
     private var presenceJob: Job? = null
     private var inviteListenerJob: Job? = null
     private var inviteCountdownJob: Job? = null
@@ -422,6 +433,13 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openStats() {
         screen = Screen.STATS
+        syncTimerPauseState()
+    }
+
+    fun openOnlineHub() {
+        prepareStandardMultiplayerRules()
+        refreshOnlineFriends()
+        screen = Screen.ONLINE_HUB
         syncTimerPauseState()
     }
 
@@ -974,8 +992,29 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             status = Status(R.string.need_two_players)
             return
         }
+        // In any 2-player match (Online, Wi-Fi, Bluetooth, Local), always place players on diagonally opposite courts
+        val positionedActive = if (active.size == 2 && active[1].color != active[0].color.partner) {
+            val first = active[0]
+            val oppositeColor = first.color.partner
+            val secondMoved = active[1].copy(color = oppositeColor)
+            val updatedSeats = PlayerColor.entries.map { c ->
+                when (c) {
+                    first.color -> first
+                    oppositeColor -> secondMoved
+                    else -> Seat(c)
+                }
+            }
+            seats = updatedSeats
+            if (mode == Mode.HOST) {
+                sessionRegistry.syncLobbySeatColors(updatedSeats)
+                refreshConnectedPlayers()
+            }
+            updatedSeats.filter { it.type != SeatType.EMPTY }
+        } else {
+            active
+        }
         val pLabel = str(R.string.player)
-        val sanitizedActive = active.mapIndexed { idx, s ->
+        val sanitizedActive = positionedActive.mapIndexed { idx, s ->
             val cleanName = s.name.trim().ifBlank { "$pLabel ${idx + 1}" }
             if (cleanName == s.name) s else s.copy(name = cleanName)
         }
@@ -984,14 +1023,59 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         gameSeats = sanitizedActive
         game = state
         matchStatsRecorded = false
+        rematchReadyIds = emptySet()
+        rematchTotalCount = 0
         undoController.clear()
         chatBubbles.clear()
         screen = Screen.GAME
         persistLocalMatchIfNeeded(state)
         persistHostSessionIfNeeded(state)
-        if (mode == Mode.HOST) broadcast(Msg.Start(active, rules, state))
+        if (mode == Mode.HOST) broadcast(Msg.Start(sanitizedActive, rules, state))
         startTurnTimer()
         runAutomation()
+    }
+
+    private fun activeRematchVoterIds(): Set<String> {
+        val ids = linkedSetOf(HOST_ID)
+        val liveClientIds = links.filter { !it.isClosed && it.clientId.isNotEmpty() }.map { it.clientId }.toSet()
+        for (seat in gameSeats) {
+            if (seat.type == SeatType.REMOTE && seat.owner in liveClientIds) {
+                ids += seat.owner
+            }
+        }
+        return ids
+    }
+
+    private fun registerRematchVote(voterId: String) {
+        if (mode != Mode.HOST || game?.phase != Phase.OVER) return
+        val required = activeRematchVoterIds()
+        val updated = (rematchReadyIds + voterId).intersect(required)
+        rematchReadyIds = updated
+        rematchTotalCount = required.size
+        broadcast(Msg.RematchStatus(updated.toList(), required.size))
+        if (required.isNotEmpty() && updated.containsAll(required)) {
+            rematch()
+        }
+    }
+
+    /**
+     * Play Again action from the Victory screen:
+     * - LOCAL: starts rematch immediately.
+     * - HOST / CLIENT: everyone stays connected (including Voice Chat!) and votes Play Again;
+     *   once all connected players press Play Again, the Host launches the next match automatically.
+     */
+    fun votePlayAgain() {
+        when (mode) {
+            Mode.LOCAL -> rematch()
+            Mode.HOST -> registerRematchVote(HOST_ID)
+            Mode.CLIENT -> {
+                if (game?.phase != Phase.OVER) return
+                if (myClientId.isNotEmpty()) {
+                    rematchReadyIds = rematchReadyIds + myClientId
+                }
+                sendToHost(Msg.RematchVote)
+            }
+        }
     }
 
     fun rematch() {
@@ -1720,6 +1804,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                     broadcast(sanitized)
                 }
             }
+            is Msg.RematchVote -> {
+                val cid = link.clientId
+                if (cid.isEmpty()) { link.close("unauthenticated"); return }
+                registerRematchVote(cid)
+            }
             is Msg.Bye -> link.close("bye")
             else -> {}
         }
@@ -1772,7 +1861,18 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             if (curGame != null) {
                 persistHostSessionIfNeeded(curGame)
                 broadcast(Msg.State(gameSeats, curGame))
-                runAutomation(disconnectGraceMs = RECONNECT_AI_GRACE_MS)
+                if (curGame.phase == Phase.OVER && rematchReadyIds.isNotEmpty()) {
+                    val required = activeRematchVoterIds()
+                    val filtered = rematchReadyIds.intersect(required)
+                    rematchReadyIds = filtered
+                    rematchTotalCount = required.size
+                    broadcast(Msg.RematchStatus(filtered.toList(), required.size))
+                    if (required.isNotEmpty() && filtered.containsAll(required)) {
+                        rematch()
+                    }
+                } else {
+                    runAutomation(disconnectGraceMs = RECONNECT_AI_GRACE_MS)
+                }
             }
         } else {
             status = Status(R.string.player_left, session.name)
@@ -1786,7 +1886,14 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun broadcast(msg: Msg) {
         val targets = links.filter { !it.isClosed && it.clientId.isNotEmpty() }
-        viewModelScope.launch { targets.forEach { it.send(msg) } }
+        if (targets.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            if (targets.size == 1) {
+                targets[0].send(msg)
+            } else {
+                targets.forEach { link -> launch { link.send(msg) } }
+            }
+        }
     }
 
     // =================================================================== joining & mid-game reconnection
@@ -1966,6 +2073,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         if (presenceJob?.isActive == true) return
         presenceJob = viewModelScope.launch {
             while (isActive && appInForeground) {
+                val inGame = screen == Screen.GAME
                 if (!needsInitialNameSetup) {
                     val me = OnlineFriend(
                         uid = myOnlineUid,
@@ -1975,9 +2083,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                         roomCode = if (transportKind == TransportKind.ONLINE) onlineRoomCode else "",
                     )
                     Online.updatePresence(me)
-                    onlineFriends = Online.fetchOnlineFriends(myOnlineUid)
+                    if (!inGame) {
+                        onlineFriends = Online.fetchOnlineFriends(myOnlineUid)
+                    }
                 }
-                delay(14_000L)
+                delay(if (inGame) 30_000L else 14_000L)
             }
         }
         inviteListenerJob?.cancel()
@@ -2061,7 +2171,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         if (inv.id == lastHandledInviteId || inv.fromUid == myOnlineUid) return
         if (screen == Screen.GAME || needsInitialNameSetup) return
         val ageMs = System.currentTimeMillis() - inv.sentAt
-        if (ageMs > 20_000L) {
+        if (ageMs > 25_000L) {
             lastHandledInviteId = inv.id
             viewModelScope.launch { Online.clearInvite(myOnlineUid) }
             return
@@ -2092,8 +2202,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         showFriendsDrawer = false
         viewModelScope.launch { Online.clearInvite(myOnlineUid) }
         if (mode != Mode.LOCAL || screen == Screen.LOBBY) {
-            leave(preserveReconnect = false, wipeDiskSession = true, targetScreen = Screen.JOIN)
+            leave(preserveReconnect = false, wipeDiskSession = true, targetScreen = Screen.LOBBY)
+        } else {
+            screen = Screen.LOBBY
         }
+        status = Status(R.string.auto_joining_lobby_toast, inv.fromName)
         joinOnline(inv.roomCode)
     }
 
@@ -2137,7 +2250,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 connecting = false
                 status = Status(R.string.connect_failed, e.message ?: "")
-                if (screen == Screen.JOIN && transportKind == TransportKind.WIFI) startLanDiscovery()
+                if (screen == Screen.JOIN && transportKind == TransportKind.WIFI) {
+                    startLanDiscovery()
+                } else if (screen == Screen.LOBBY && mode == Mode.LOCAL) {
+                    screen = Screen.ONLINE_HUB
+                }
                 return@launch
             }
             mode = Mode.CLIENT
@@ -2195,7 +2312,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 if (msg.reconnected) {
                     status = Status(R.string.player_reconnected, playerName)
-                } else if (screen == Screen.JOIN) {
+                } else if (screen != Screen.GAME && screen != Screen.RULES) {
                     screen = Screen.LOBBY
                 }
             }
@@ -2208,7 +2325,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 seats = msg.seats
                 isTeamLuduSession = msg.rules.teamPlay && (msg.rules.customRules.isNotEmpty() || msg.rules.releaseValues != setOf(6))
                 rules = msg.rules
-                if (screen == Screen.JOIN || screen == Screen.GAME) screen = Screen.LOBBY
+                if (screen != Screen.LOBBY && screen != Screen.RULES) screen = Screen.LOBBY
             }
             is Msg.Start -> {
                 if (!ProtocolValidator.isValidActiveSeats(msg.seats) ||
@@ -2225,6 +2342,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 gameSeats = msg.seats
                 game = msg.state
                 matchStatsRecorded = msg.state.phase == Phase.OVER
+                rematchReadyIds = emptySet()
+                rematchTotalCount = 0
                 if (msg.state.phase == Phase.OVER) clearClientReconnectState()
                 undoController.clear()
                 chatBubbles.clear()
@@ -2291,6 +2410,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                     },
                 )
                 clientLink?.close("rejected_${msg.reason}")
+            }
+            is Msg.RematchStatus -> {
+                rematchReadyIds = msg.readyIds.toSet()
+                rematchTotalCount = msg.totalCount
             }
             is Msg.Bye -> {
                 hostSentBye = true
@@ -2404,6 +2527,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         }
         game = null
         gameSeats = emptyList()
+        rematchReadyIds = emptySet()
+        rematchTotalCount = 0
         isTeamLuduSession = false
         rules = RuleSet.standardLudo(standardTurnTimerSeconds)
         mode = Mode.LOCAL

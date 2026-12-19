@@ -118,6 +118,13 @@ sealed interface Msg {
     @Serializable @SerialName("kicked")
     data class Kicked(val reason: String = RejectReason.KICKED) : Msg
 
+    // multiplayer post-game Play Again voting (everyone stays connected!)
+    @Serializable @SerialName("rematch_vote")
+    data object RematchVote : Msg
+
+    @Serializable @SerialName("rematch_status")
+    data class RematchStatus(val readyIds: List<String>, val totalCount: Int) : Msg
+
     // both
     @Serializable @SerialName("bye")
     data object Bye : Msg
@@ -190,6 +197,7 @@ object ProtocolValidator {
         is Msg.Chat,
         is Msg.Ping,
         is Msg.Pong,
+        is Msg.RematchVote,
         is Msg.Bye,
         -> true
         else -> false
@@ -205,6 +213,7 @@ object ProtocolValidator {
         is Msg.Kicked,
         is Msg.Ping,
         is Msg.Pong,
+        is Msg.RematchStatus,
         is Msg.Bye,
         -> true
         else -> false

@@ -1,7 +1,7 @@
 {
-  "versionCode": 20802,
-  "versionName": "2.8.2",
+  "versionCode": 20900,
+  "versionName": "2.9.0",
   "apkUrl": "https://github.com/rahatshari/Bangla-Ludu-Royal/releases/latest/download/Bangla-Ludu-Royal.apk",
-  "notesBn": "v2.8.2: Agora ভয়েস চ্যাটের জন্য ইন-অ্যাপ AccessToken2 (007) অটো-টোকেন জেনারেশন যুক্ত করা হয়েছে—কোনো কনসোল সেটিংস ছাড়াই ভয়েস চ্যাট সরাসরি কাজ করবে।",
-  "notesEn": "v2.8.2: Added official in-app Agora AccessToken2 (007) automatic token generation for seamless real-time voice chat in secured Agora projects."
+  "notesBn": "v2.9.0: নতুন অনলাইন খেলুন পেজ (কোণায় নতুন রুম তৈরি ও অনলাইন বন্ধুদের লিস্ট), ইনভাইট এক্সেপ্ট করলেই সাথে সাথে লবিতে প্রবেশ, হোস্ট ফোনের স্লো সমস্যা সমাধান, ২ জনে বিপরীত কোটে বসা, ম্যাচ শেষে ভয়েস চালু রেখে সবাই প্লে এগেইন দিলে রিম্যাচ, এবং কেউ অফলাইন হলে বোর্ডের উপরে সাথে সাথে নোটিশ।",
+  "notesEn": "v2.9.0: Dedicated Online Hub page with corner Create Room & live online friends list, instant lobby entry on invite accept, major host performance optimization (zero SSE echo + auto message cleanup), 2-player opposite-court seating, persistent post-match connection & voice chat with Play Again voting, and live offline player banner above the board."
 }

@@ -216,7 +216,7 @@ class NetworkHardeningTest {
         )
         assertEquals(HostSessionRegistry.HelloOutcome.Rejected(RejectReason.BAD_PIN), badPin)
 
-        // Correct PIN accepted into GREEN seat
+        // Correct PIN accepted into diagonally opposite YELLOW seat (for 2-player opposite courts!)
         val joined = registry.handleHello(
             msg = Msg.Hello(name = "Karim", pin = "2580"),
             inActiveGame = false,
@@ -225,10 +225,10 @@ class NetworkHardeningTest {
             gameSeats = emptyList(),
         ) as HostSessionRegistry.HelloOutcome.JoinedLobby
         assertEquals("c1", joined.session.clientId)
-        assertEquals(PlayerColor.GREEN, joined.session.color)
+        assertEquals(PlayerColor.YELLOW, joined.session.color)
         assertTrue(joined.session.reconnectToken.isNotEmpty())
 
-        // Host swaps Karim from GREEN (Team 2) to YELLOW (Team 1 partner of RED)
+        // Host swaps Karim from YELLOW (Team 1) to GREEN (Team 2)
         val swappedLobby = joined.updatedLobbySeats.toMutableList().also {
             val greenOccupant = it[1]
             val yellowOccupant = it[2]
@@ -236,13 +236,13 @@ class NetworkHardeningTest {
             it[2] = greenOccupant.copy(color = PlayerColor.YELLOW)
         }
         registry.syncLobbySeatColors(swappedLobby)
-        assertEquals(PlayerColor.YELLOW, registry.sessionFor("c1")?.color)
+        assertEquals(PlayerColor.GREEN, registry.sessionFor("c1")?.color)
 
         // Active 2v2 game starts; Host kicks c1 -> seat & team order preserved via AI takeover, token revoked
         val activeSeats = listOf(
             swappedLobby[0],
-            Seat(PlayerColor.GREEN, "Bot1", SeatType.AI, "host"),
-            swappedLobby[2],
+            swappedLobby[1],
+            Seat(PlayerColor.YELLOW, "Bot1", SeatType.AI, "host"),
             Seat(PlayerColor.BLUE, "Bot2", SeatType.AI, "host"),
         )
         val kickedResult = registry.kickClient(
@@ -255,9 +255,9 @@ class NetworkHardeningTest {
         assertNotNull(kickedResult)
         val postKickGameSeats = kickedResult!!.second
         assertEquals(4, postKickGameSeats.size)
-        assertEquals(PlayerColor.YELLOW, postKickGameSeats[2].color)
-        assertEquals(SeatType.AI, postKickGameSeats[2].type)
-        assertEquals("host", postKickGameSeats[2].owner)
+        assertEquals(PlayerColor.GREEN, postKickGameSeats[1].color)
+        assertEquals(SeatType.AI, postKickGameSeats[1].type)
+        assertEquals("host", postKickGameSeats[1].owner)
 
         // Kicked client cannot reconnect even with valid PIN + old reconnectToken
         val reconnectAfterKick = registry.handleHello(

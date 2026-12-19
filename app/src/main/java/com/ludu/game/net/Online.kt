@@ -65,8 +65,10 @@ object Online {
     private const val TAG = "LuduOnline"
     private const val PROJECT_ID = "ludu-bangla-af3cf"
     private const val HTTP_TIMEOUT_MS = 8_000
-    private const val SSE_READ_TIMEOUT_MS = 35_000
-    const val PRESENCE_STALE_MS = 45_000L
+    private const val SSE_READ_TIMEOUT_MS = 120_000
+    private const val MAX_SEEN_IDS = 512
+    private const val JOIN_MARKER_KEY = "_joined"
+    const val PRESENCE_STALE_MS = 65_000L
     const val INVITE_TTL_MS = 10_000L
 
     private val candidateBaseUrls = listOf(
@@ -80,6 +82,24 @@ object Online {
 
     @Volatile
     private var resolvedBaseUrl: String? = null
+
+    /** Bounded, thread-safe deduplication set so long matches never leak memory. */
+    private class BoundedSeenSet(private val maxSize: Int = MAX_SEEN_IDS) {
+        private val set = LinkedHashSet<String>(maxSize)
+
+        @Synchronized
+        fun add(id: String): Boolean {
+            if (!set.add(id)) return false
+            if (set.size > maxSize) {
+                val it = set.iterator()
+                if (it.hasNext()) {
+                    it.next()
+                    it.remove()
+                }
+            }
+            return true
+        }
+    }
 
     fun generateRoomCode(): String = (10_000 + secureRandom.nextInt(90_000)).toString()
 
@@ -179,6 +199,7 @@ object Online {
                     requestMethod = "GET"
                     connectTimeout = 4_500
                     readTimeout = 4_500
+                    useCaches = false
                 }
                 val code = conn.responseCode
                 conn.disconnect()
@@ -200,6 +221,7 @@ object Online {
             requestMethod = method
             connectTimeout = HTTP_TIMEOUT_MS
             readTimeout = HTTP_TIMEOUT_MS
+            useCaches = false
             setRequestProperty("Accept", "application/json")
             if (body != null) {
                 doOutput = true
@@ -242,12 +264,23 @@ object Online {
         val outPipeReader = PipedInputStream(64 * 1024)
         val outPipeWriter = PipedOutputStream(outPipeReader)
 
-        val seenIds = ConcurrentHashMap.newKeySet<String>()
+        val seenIds = BoundedSeenSet()
+        val deleteQueue = Channel<String>(capacity = 128)
 
-        // Register presence so host discovers this peer immediately
-        httpJson("PUT", "$base/rooms/$cleanCode/clients/$peerId/joinedAt.json", System.currentTimeMillis().toString())
+        // Register presence under c2h so host discovers this peer immediately
+        httpJson("PUT", "$base/rooms/$cleanCode/c2h/$peerId/$JOIN_MARKER_KEY.json", System.currentTimeMillis().toString())
 
-        // Outgoing pump: Link.send -> POST /rooms/{code}/clients/{peerId}/c2h.json
+        // Background cleanup of consumed h2c nodes so reconnect snapshots stay tiny
+        scope.launch {
+            for (msgId in deleteQueue) {
+                if (closed.get()) break
+                try {
+                    httpJson("DELETE", "$base/rooms/$cleanCode/h2c/$peerId/$msgId.json")
+                } catch (_: Exception) {}
+            }
+        }
+
+        // Outgoing pump: Link.send -> POST /rooms/{code}/c2h/{peerId}.json
         scope.launch {
             try {
                 BufferedReader(InputStreamReader(outPipeReader, Charsets.UTF_8)).use { reader ->
@@ -255,7 +288,7 @@ object Online {
                         val line = reader.readLine() ?: break
                         if (line.isBlank()) continue
                         val payload = json.encodeToString(line)
-                        val (code, _) = httpJson("POST", "$base/rooms/$cleanCode/clients/$peerId/c2h.json", payload)
+                        val (code, _) = httpJson("POST", "$base/rooms/$cleanCode/c2h/$peerId.json", payload)
                         if (code !in 200..299) {
                             Log.w(TAG, "Client POST failed HTTP $code")
                         }
@@ -266,17 +299,18 @@ object Online {
             }
         }
 
-        // Incoming SSE pump: GET /rooms/{code}/clients/{peerId}/h2c.json -> inPipeWriter
+        // Incoming SSE pump: GET /rooms/{code}/h2c/{peerId}.json -> inPipeWriter
         scope.launch {
             streamSse(
-                url = "$base/rooms/$cleanCode/clients/$peerId/h2c.json",
+                url = "$base/rooms/$cleanCode/h2c/$peerId.json",
                 isAlive = { isActive && !closed.get() },
                 onEvent = { path, data ->
-                    deliverMessageNodes(path, data, seenIds) { line ->
+                    deliverMessageNodes(path, data, seenIds) { msgId, line ->
                         synchronized(inPipeWriter) {
                             inPipeWriter.write((line + "\n").toByteArray(Charsets.UTF_8))
                             inPipeWriter.flush()
                         }
+                        deleteQueue.trySend(msgId)
                     }
                 },
             )
@@ -285,6 +319,7 @@ object Online {
 
         val closeable = Closeable {
             if (closed.compareAndSet(false, true)) {
+                deleteQueue.close()
                 scope.cancel()
                 try { inPipeWriter.close() } catch (_: Exception) {}
                 try { outPipeWriter.close() } catch (_: Exception) {}
@@ -308,11 +343,12 @@ object Online {
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private val closed = AtomicBoolean(false)
         private val readyLinks = Channel<Link>(capacity = 16)
+        private val deleteQueue = Channel<Pair<String, String>>(capacity = 128)
 
         private data class PeerBridge(
             val peerId: String,
             val inPipeWriter: PipedOutputStream,
-            val seenIds: MutableSet<String>,
+            val seenIds: BoundedSeenSet,
             val close: () -> Unit,
         )
 
@@ -321,44 +357,60 @@ object Online {
         override val info: String = roomCode
 
         init {
+            // Async cleanup of consumed c2h nodes so Host SSE snapshots never grow unbounded
+            scope.launch {
+                for ((peerId, msgId) in deleteQueue) {
+                    if (closed.get()) break
+                    try {
+                        httpJson("DELETE", "$baseUrl/rooms/$roomCode/c2h/$peerId/$msgId.json")
+                    } catch (_: Exception) {}
+                }
+            }
+
+            // Host subscribes ONLY to /c2h.json — zero echo of outgoing /h2c writes!
             scope.launch {
                 streamSse(
-                    url = "$baseUrl/rooms/$roomCode/clients.json",
+                    url = "$baseUrl/rooms/$roomCode/c2h.json",
                     isAlive = { isActive && !closed.get() },
-                    onEvent = { path, data -> handleClientsEvent(path, data) },
+                    onEvent = { path, data -> handleC2hEvent(path, data) },
                 )
             }
         }
 
-        private fun handleClientsEvent(path: String, data: JsonElement?) {
+        private fun handleC2hEvent(path: String, data: JsonElement?) {
             if (data == null || data.toString() == "null") return
             val segs = path.trim('/').split('/').filter { it.isNotEmpty() }
             when {
-                // Full snapshot at root "/" -> { peerId: { joinedAt: ..., c2h: { msgId: "..." } } }
+                // Full snapshot at root "/" -> { peerId: { _joined: ..., msgId: "..." } }
                 segs.isEmpty() && data is JsonObject -> {
                     for ((peerId, peerNode) in data) {
                         val bridge = getOrCreatePeer(peerId)
-                        val c2h = (peerNode as? JsonObject)?.get("c2h")
-                        if (c2h != null) deliverMessageNodes("/", c2h, bridge.seenIds) { writeToPeer(bridge, it) }
+                        deliverMessageNodes("/", peerNode, bridge.seenIds) { msgId, line ->
+                            writeToPeer(bridge, line)
+                            deleteQueue.trySend(peerId to msgId)
+                        }
                     }
                 }
                 // Update under "/{peerId}"
                 segs.size == 1 -> {
                     val peerId = segs[0]
                     val bridge = getOrCreatePeer(peerId)
-                    val c2h = (data as? JsonObject)?.get("c2h")
-                    if (c2h != null) deliverMessageNodes("/", c2h, bridge.seenIds) { writeToPeer(bridge, it) }
+                    deliverMessageNodes("/", data, bridge.seenIds) { msgId, line ->
+                        writeToPeer(bridge, line)
+                        deleteQueue.trySend(peerId to msgId)
+                    }
                 }
-                // Update under "/{peerId}/c2h" or "/{peerId}/c2h/{msgId}"
-                segs.size >= 2 && segs[1] == "c2h" -> {
+                // Single message or marker under "/{peerId}/{msgId}"
+                segs.size >= 2 -> {
                     val peerId = segs[0]
+                    val msgId = segs[1]
                     val bridge = getOrCreatePeer(peerId)
-                    val subPath = if (segs.size == 2) "/" else "/${segs[2]}"
-                    deliverMessageNodes(subPath, data, bridge.seenIds) { writeToPeer(bridge, it) }
-                }
-                // Presence ping "/{peerId}/joinedAt"
-                segs.size >= 2 && segs[1] == "joinedAt" -> {
-                    getOrCreatePeer(segs[0])
+                    if (msgId != JOIN_MARKER_KEY) {
+                        deliverMessageNodes("/$msgId", data, bridge.seenIds) { id, line ->
+                            writeToPeer(bridge, line)
+                            deleteQueue.trySend(peerId to id)
+                        }
+                    }
                 }
             }
         }
@@ -382,17 +434,29 @@ object Online {
             val outPipeWriter = PipedOutputStream(outPipeReader)
             val peerClosed = AtomicBoolean(false)
 
-            // Outgoing pump: Host Link.send -> POST /rooms/{code}/clients/{peerId}/h2c.json
+            // Outgoing pump: Host Link.send -> POST /rooms/{code}/h2c/{peerId}.json
+            // Coalesces consecutive queued State frames so slow networks never stall the host!
             scope.launch {
                 try {
                     BufferedReader(InputStreamReader(outPipeReader, Charsets.UTF_8)).use { reader ->
+                        val pending = ArrayList<String>(8)
                         while (isActive && !closed.get() && !peerClosed.get()) {
-                            val line = reader.readLine() ?: break
-                            if (line.isBlank()) continue
-                            val payload = json.encodeToString(line)
-                            val (code, _) = httpJson("POST", "$baseUrl/rooms/$roomCode/clients/$peerId/h2c.json", payload)
-                            if (code !in 200..299) {
-                                Log.w(TAG, "Host POST to $peerId failed HTTP $code")
+                            val first = reader.readLine() ?: break
+                            pending.clear()
+                            if (first.isNotBlank()) pending.add(first)
+                            while (reader.ready() && pending.size < 16) {
+                                val next = reader.readLine() ?: break
+                                if (next.isNotBlank()) pending.add(next)
+                            }
+                            if (pending.isEmpty()) continue
+                            val toSend = coalesceStateFrames(pending)
+                            for (line in toSend) {
+                                if (closed.get() || peerClosed.get()) break
+                                val payload = json.encodeToString(line)
+                                val (code, _) = httpJson("POST", "$baseUrl/rooms/$roomCode/h2c/$peerId.json", payload)
+                                if (code !in 200..299) {
+                                    Log.w(TAG, "Host POST to $peerId failed HTTP $code")
+                                }
                             }
                         }
                     }
@@ -414,7 +478,7 @@ object Online {
             val bridge = PeerBridge(
                 peerId = peerId,
                 inPipeWriter = inPipeWriter,
-                seenIds = ConcurrentHashMap.newKeySet(),
+                seenIds = BoundedSeenSet(),
                 close = closePeer,
             )
             val existing = peers.putIfAbsent(peerId, bridge)
@@ -438,6 +502,7 @@ object Online {
         override fun close() {
             if (!closed.compareAndSet(false, true)) return
             readyLinks.close()
+            deleteQueue.close()
             peers.values.toList().forEach { it.close() }
             peers.clear()
             scope.cancel()
@@ -462,25 +527,41 @@ object Online {
         }
     }
 
+    /** If multiple `State` frames are buffered back-to-back, keeps only the latest one. */
+    private fun coalesceStateFrames(lines: List<String>): List<String> {
+        if (lines.size <= 1) return lines
+        val out = ArrayList<String>(lines.size)
+        for (line in lines) {
+            val isState = line.contains("\"type\":\"state\"") || line.contains("\"type\":\"com.ludu.game.net.Msg.State\"")
+            if (isState && out.isNotEmpty() && (out.last().contains("\"type\":\"state\"") || out.last().contains("\"type\":\"com.ludu.game.net.Msg.State\""))) {
+                out[out.lastIndex] = line
+            } else {
+                out.add(line)
+            }
+        }
+        return out
+    }
+
     /** Extracts single or batched message string nodes from a Firebase SSE `put`/`patch` payload. */
     private fun deliverMessageNodes(
         path: String,
         data: JsonElement?,
-        seenIds: MutableSet<String>,
-        onLine: (String) -> Unit,
+        seenIds: BoundedSeenSet,
+        onLine: (msgId: String, line: String) -> Unit,
     ) {
         if (data == null || data.toString() == "null") return
         val cleanPath = path.trim('/')
         when {
             cleanPath.isEmpty() && data is JsonObject -> {
                 for ((msgId, elem) in data) {
+                    if (msgId == JOIN_MARKER_KEY) continue
                     val line = (elem as? JsonPrimitive)?.contentOrNull ?: continue
-                    if (seenIds.add(msgId)) onLine(line)
+                    if (seenIds.add(msgId)) onLine(msgId, line)
                 }
             }
-            cleanPath.isNotEmpty() && data is JsonPrimitive -> {
+            cleanPath.isNotEmpty() && cleanPath != JOIN_MARKER_KEY && data is JsonPrimitive -> {
                 val line = data.contentOrNull ?: return
-                if (seenIds.add(cleanPath)) onLine(line)
+                if (seenIds.add(cleanPath)) onLine(cleanPath, line)
             }
         }
     }
@@ -498,6 +579,7 @@ object Online {
                     requestMethod = "GET"
                     connectTimeout = HTTP_TIMEOUT_MS
                     readTimeout = SSE_READ_TIMEOUT_MS
+                    useCaches = false
                     setRequestProperty("Accept", "text/event-stream")
                     setRequestProperty("Cache-Control", "no-cache")
                 }
