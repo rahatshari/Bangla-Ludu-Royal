@@ -376,8 +376,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     private var pendingClientEndpoint: Pair<String, Int>? = null
     private var hostSentBye = false
     private var clientRejectedOrKicked = false
+    var rushRemainingSeconds by mutableIntStateOf(0); private set
     private var autoJob: Job? = null
     private var timerJob: Job? = null
+    private var rushTimerJob: Job? = null
     private var sfxJob: Job? = null
     private var lanDiscovery: Lan.Discovery? = null
     private var btScanner: Bt.Scanner? = null
@@ -744,7 +746,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     fun selectOfflineVariation(variation: OfflineVariation) {
         if (lobbyFlavor != LobbyFlavor.PASS_AND_PLAY && lobbyFlavor != LobbyFlavor.VS_COMPUTER) return
         offlineVariation = variation
-        rules = RuleSet.forOfflineVariation(offlineVariation, offlineTeamUp, standardTurnTimerSeconds)
+        offlineTeamUp = false
+        rules = RuleSet.forOfflineVariation(offlineVariation, teamUp = false, turnTimerSeconds = standardTurnTimerSeconds)
         prefs.rules = rules
     }
 
@@ -841,12 +844,13 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         broadcastLobby()
     }
 
-    /** Host selects Classic / Arrow / Blitz / Master variation in normal Wi-Fi or Bluetooth lobby. */
+    /** Host selects Classic / Quick / Rush / Arrow / Master variation in normal Online, Wi-Fi or Bluetooth lobby. */
     fun selectMultiplayerVariation(variation: OfflineVariation) {
         if (mode != Mode.HOST) return
         isTeamLuduSession = false
+        offlineTeamUp = false
         offlineVariation = variation
-        rules = RuleSet.forOfflineVariation(variation, offlineTeamUp, standardTurnTimerSeconds)
+        rules = RuleSet.forOfflineVariation(variation, teamUp = false, turnTimerSeconds = standardTurnTimerSeconds)
         prefs.rules = rules
         broadcastLobby()
     }
@@ -1032,6 +1036,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         persistHostSessionIfNeeded(state)
         if (mode == Mode.HOST) broadcast(Msg.Start(sanitizedActive, rules, state))
         startTurnTimer()
+        startRushTimer()
         runAutomation()
     }
 
@@ -1433,14 +1438,56 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun startRushTimer() {
+        rushTimerJob?.cancel()
+        val duration = rules.rushDurationSeconds
+        if (duration <= 0) {
+            rushRemainingSeconds = 0
+            return
+        }
+        rushRemainingSeconds = duration
+        rushTimerJob = viewModelScope.launch {
+            while (isActive && rushRemainingSeconds > 0) {
+                delay(1_000L)
+                val cur = game
+                if (cur == null || cur.phase == Phase.OVER) {
+                    return@launch
+                }
+                if (shouldPauseTimerNow()) continue
+                rushRemainingSeconds = (rushRemainingSeconds - 1).coerceAtLeast(0)
+            }
+            val cur = game
+            if (cur != null && cur.phase != Phase.OVER && mode != Mode.CLIENT) {
+                autoJob?.cancel()
+                timerJob?.cancel()
+                setState(engine.finishByRushScore(cur))
+            }
+        }
+    }
+
     private fun triggerTimeoutAction(trackedVersion: Int) {
         if (mode == Mode.CLIENT || game?.version != trackedVersion) return
-        val cur = game ?: return
-        if (cur.phase == Phase.ROLL) {
-            applyRoll()
-        } else if (cur.phase == Phase.MOVE && cur.movable.isNotEmpty()) {
-            applyMove(Ai.chooseMove(engine, cur, aiDifficulty))
+        var cur = game ?: return
+        if (cur.phase == Phase.OVER) return
+        val seat = gameSeats.getOrNull(cur.current)
+        val timedOutName = seat?.name ?: cur.currentPlayer.name
+        if (rules.maxMissedTurns > 0 && seat != null && (seat.type == SeatType.LOCAL || seat.type == SeatType.REMOTE)) {
+            val (updated, exceeded) = engine.recordMissedTurn(cur, cur.current)
+            cur = updated
+            if (exceeded) {
+                val aiSuffix = str(R.string.computer)
+                gameSeats = gameSeats.mapIndexed { idx, s ->
+                    if (idx == cur.current) s.copy(type = SeatType.AI, name = "${s.name} ($aiSuffix)", avatar = "🤖") else s
+                }
+                status = Status(R.string.missed_turns_ai_takeover, timedOutName)
+            } else {
+                status = Status(R.string.turn_skipped_timeout, timedOutName)
+            }
+        } else {
+            status = Status(R.string.turn_skipped_timeout, timedOutName)
         }
+        undoController.clear()
+        setState(engine.skipTurn(cur))
     }
 
     /** Plays computer turns and auto-moves only when all movable options are identical (same player & position). */
@@ -2063,6 +2110,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         isTeamLuduSession -> str(R.string.mp_tab_team_ludu)
         else -> when (rules.detectVariation()) {
             OfflineVariation.CLASSIC -> str(R.string.variation_classic)
+            OfflineVariation.QUICK -> str(R.string.variation_quick)
+            OfflineVariation.RUSH -> str(R.string.variation_rush)
             OfflineVariation.ARROW -> str(R.string.variation_arrow)
             OfflineVariation.BLITZ -> str(R.string.variation_blitz)
             OfflineVariation.MASTER -> str(R.string.variation_master)
@@ -2349,6 +2398,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 chatBubbles.clear()
                 if (screen != Screen.RULES) screen = Screen.GAME else screenBeforeRules = Screen.GAME
                 startTurnTimer()
+                startRushTimer()
             }
             is Msg.State -> {
                 if (!ProtocolValidator.isValidActiveSeats(msg.seats) ||
@@ -2482,6 +2532,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         val wasHost = mode == Mode.HOST
         autoJob?.cancel()
         timerJob?.cancel()
+        rushTimerJob?.cancel()
+        rushRemainingSeconds = 0
         turnTimer = timerController.stop()
         sfxJob?.cancel()
         acceptJob?.cancel()

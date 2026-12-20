@@ -96,7 +96,7 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putString("aiDifficulty", v.name).apply()
 
     var standardTurnTimerSeconds: Int
-        get() = sp.getInt("standardTurnTimerSeconds", 0)
+        get() = sp.getInt("standardTurnTimerSeconds", 30)
         set(v) = sp.edit().putInt("standardTurnTimerSeconds", v).apply()
 
     /** Regional rules strictly scoped to Team Ludo (2v2) only — never applied to standard modes. */

@@ -3,8 +3,15 @@ package com.ludu.game.ui
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -45,6 +52,7 @@ import androidx.compose.material.icons.filled.NorthEast
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.WifiTethering
 import androidx.compose.material3.CircularProgressIndicator
@@ -334,6 +342,7 @@ fun HomeScreen(
     val bengaliDigits = isBanglaLocale()
     var activeModal by rememberSaveable { mutableStateOf(HomeHubModal.NONE) }
     var showProfilePopup by rememberSaveable { mutableStateOf(false) }
+    var showTeamRulesFromHome by rememberSaveable { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         Column(
@@ -342,23 +351,36 @@ fun HomeScreen(
                 .widthIn(max = 600.dp)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 8.dp),
+                .padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Box(Modifier.fillMaxWidth()) {
-                BanglaLuduRoyal3DLogo(
-                    topRibbonText = stringResource(R.string.brand_title_top),
-                    mainLogoText = stringResource(R.string.brand_title_main),
-                    modifier = Modifier.align(Alignment.TopCenter),
-                )
-                CompactProfileAvatarButton(
+            // Top Bar: Sleek Alpona Profile + Level/XP Pill (left) & Trophy Wins Pill (right)
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                AlponaProfileXpPill(
                     playerName = vm.playerName,
                     playerAvatar = vm.playerAvatar,
+                    level = stats.level,
+                    xpInLevel = stats.xpInLevel,
+                    bengaliDigits = bengaliDigits,
                     onClick = { showProfilePopup = true },
-                    modifier = Modifier.align(Alignment.TopEnd),
+                )
+                AlponaWinsPill(
+                    wins = stats.wins,
+                    bengaliDigits = bengaliDigits,
+                    onClick = vm::openStats,
                 )
             }
+
+            // Hero Brand Logo
+            BanglaLuduRoyal3DLogo(
+                topRibbonText = stringResource(R.string.brand_title_top),
+                mainLogoText = stringResource(R.string.brand_title_main),
+            )
 
             if (vm.apkUpdater.stage == ApkDownloadStage.READY_TO_INSTALL && !vm.apkUpdater.showUpdatePopup) {
                 Royal3DPanel(
@@ -400,16 +422,39 @@ fun HomeScreen(
                 SavedLocalMatch3DBanner(vm = vm)
             }
 
-            // Row 1: Play vs Computer | Play with Friends (renamed from Pass & Play, supports Solo & 2v2 Team!)
+            // ==================== SECTION 1: STANDARD COMMERCIAL MODES (LUDO KING RULES) ====================
+            HomeSectionHeader(
+                title = stringResource(R.string.home_sec_standard),
+                badge = stringResource(R.string.home_badge_commercial),
+                vip = false,
+            )
+
+            // Featured Hero Card: Online Multiplayer (Teal-Emerald Alpona + Live Voice)
+            Glossy3DModeCard(
+                title = stringResource(R.string.mode_card_online),
+                subtitleText = stringResource(R.string.mode_card_online_sub),
+                kind = ModeIllustrationKind.WIFI,
+                topColor = Color(0xFF14B8A6),
+                bottomColor = Color(0xFF0F766E),
+                lipColor = Color(0xFF134E4A),
+                borderColor = Color(0xFF99F6E4),
+                textOutlineColor = Color(0xFF042F2E),
+                badgeText = "🎤 LIVE",
+                horizontalLayout = true,
+                onClick = onOpenOnlineHub,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            // 2x2 Standard Commercial Grid: Computer | Pass & Play, Wi-Fi | Bluetooth
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Glossy3DModeCard(
                     title = stringResource(R.string.mode_card_computer),
                     kind = ModeIllustrationKind.COMPUTER,
-                    topColor = Color(0xFFFDE047),
-                    bottomColor = Color(0xFFEAB308),
-                    lipColor = Color(0xFFA16207),
-                    borderColor = Color(0xFFFEF9C3),
-                    textOutlineColor = Color(0xFF422006),
+                    topColor = Color(0xFFFBBF24),
+                    bottomColor = Color(0xFFD97706),
+                    lipColor = Color(0xFF92400E),
+                    borderColor = Color(0xFFFEF3C7),
+                    textOutlineColor = Color(0xFF451A03),
                     onClick = vm::startVsComputer,
                     modifier = Modifier.weight(1f),
                 )
@@ -417,8 +462,8 @@ fun HomeScreen(
                     title = stringResource(R.string.mode_card_friends),
                     kind = ModeIllustrationKind.PASS_PLAY,
                     topColor = Color(0xFF38BDF8),
-                    bottomColor = Color(0xFF0284C7),
-                    lipColor = Color(0xFF075985),
+                    bottomColor = Color(0xFF0369A1),
+                    lipColor = Color(0xFF0C4A6E),
                     borderColor = Color(0xFFBAE6FD),
                     textOutlineColor = Color(0xFF082F49),
                     onClick = vm::startPassAndPlay,
@@ -426,30 +471,13 @@ fun HomeScreen(
                 )
             }
 
-            // Row 2: Featured Wide 3D Hero Card — Team Ludo (2v2 via Same Phone, Wi-Fi/Hotspot, or Bluetooth!)
-            Glossy3DModeCard(
-                title = stringResource(R.string.mode_card_team_2v2),
-                subtitleText = "${stringResource(R.string.team_a)}  •  ${stringResource(R.string.team_b)}",
-                kind = ModeIllustrationKind.TEAM_2V2,
-                topColor = Color(0xFF4ADE80),
-                bottomColor = Color(0xFF16A34A),
-                lipColor = Color(0xFF14532D),
-                borderColor = Color(0xFFBBF7D0),
-                textOutlineColor = Color(0xFF052E16),
-                badgeText = "2v2".toLocalizedDigits(bengaliDigits),
-                horizontalLayout = true,
-                onClick = vm::startBanglaTeam,
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            // Row 3: Wi-Fi / Hotspot Multiplayer | Bluetooth Multiplayer
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Glossy3DModeCard(
                     title = stringResource(R.string.mode_card_wifi),
                     kind = ModeIllustrationKind.WIFI,
-                    topColor = Color(0xFFFB923C),
-                    bottomColor = Color(0xFFEA580C),
-                    lipColor = Color(0xFF9A3412),
+                    topColor = Color(0xFFF97316),
+                    bottomColor = Color(0xFFC2410C),
+                    lipColor = Color(0xFF7C2D12),
                     borderColor = Color(0xFFFED7AA),
                     textOutlineColor = Color(0xFF431407),
                     onClick = { vm.prepareStandardMultiplayerRules(); activeModal = HomeHubModal.WIFI },
@@ -459,7 +487,7 @@ fun HomeScreen(
                     title = stringResource(R.string.mode_card_bluetooth),
                     kind = ModeIllustrationKind.BLUETOOTH,
                     topColor = Color(0xFFA78BFA),
-                    bottomColor = Color(0xFF7C3AED),
+                    bottomColor = Color(0xFF6D28D9),
                     lipColor = Color(0xFF4C1D95),
                     borderColor = Color(0xFFDDD6FE),
                     textOutlineColor = Color(0xFF2E1065),
@@ -468,20 +496,18 @@ fun HomeScreen(
                 )
             }
 
-            // Row 4: Online Multiplayer (Play with distant friends + Agora Voice Chat!)
-            Glossy3DModeCard(
-                title = stringResource(R.string.mode_card_online),
-                subtitleText = stringResource(R.string.mode_card_online_sub),
-                kind = ModeIllustrationKind.WIFI,
-                topColor = Color(0xFF22D3EE),
-                bottomColor = Color(0xFF0284C7),
-                lipColor = Color(0xFF0C4A6E),
-                borderColor = Color(0xFFA5F3FC),
-                textOutlineColor = Color(0xFF082F49),
-                badgeText = "🎤 LIVE",
-                horizontalLayout = true,
-                onClick = onOpenOnlineHub,
-                modifier = Modifier.fillMaxWidth(),
+            // ==================== SECTION 2: COMPLETELY SEPARATE CUSTOM TEAM LUDO (2v2) ====================
+            Spacer(Modifier.height(2.dp))
+            HomeSectionHeader(
+                title = stringResource(R.string.home_sec_exclusive_team),
+                badge = stringResource(R.string.home_badge_my_rules),
+                vip = true,
+            )
+
+            TeamLuduExclusiveAlponaCard(
+                bengaliDigits = bengaliDigits,
+                onPlayTeam = { activeModal = HomeHubModal.TEAM_2V2 },
+                onMyRules = { showTeamRulesFromHome = true },
             )
 
             Spacer(Modifier.height(4.dp))
@@ -532,6 +558,14 @@ fun HomeScreen(
         HomeHubModal.NONE -> {}
     }
 
+    if (showTeamRulesFromHome) {
+        TeamLuduRegionalRulesDialog(
+            vm = vm,
+            editable = true,
+            onDismiss = { showTeamRulesFromHome = false },
+        )
+    }
+
     if (showProfilePopup) {
         ProfilePopupDialog(
             vm = vm,
@@ -547,38 +581,209 @@ fun HomeScreen(
 }
 
 @Composable
-private fun CompactProfileAvatarButton(
+private fun AlponaProfileXpPill(
     playerName: String,
     playerAvatar: String,
+    level: Int,
+    xpInLevel: Int,
+    bengaliDigits: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = modifier
-            .widthIn(max = 92.dp)
-            .clip(RoundedCornerShape(14.dp))
+    val xpFrac = (xpInLevel / 100f).coerceIn(0.08f, 1f)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier
+            .shadow(6.dp, RoundedCornerShape(999.dp))
+            .clip(RoundedCornerShape(999.dp))
+            .background(Brush.verticalGradient(listOf(Color(0xFF134E4A), Color(0xFF042F2E))))
+            .border(1.6.dp, Color(0xFFFBBF24), RoundedCornerShape(999.dp))
             .clickable(onClick = onClick)
-            .padding(4.dp),
+            .padding(start = 5.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
     ) {
         Box(
             Modifier
-                .size(52.dp)
-                .shadow(6.dp, CircleShape)
+                .size(36.dp)
                 .clip(CircleShape)
-                .background(Brush.verticalGradient(listOf(Color(0xFF1E3A8A), Color(0xFF0B1E4D))))
-                .border(2.5.dp, Brush.verticalGradient(listOf(LudoColors.GoldLight, LudoColors.Gold, LudoColors.GoldDeep)), CircleShape),
+                .background(Brush.verticalGradient(listOf(Color(0xFFF59E0B), Color(0xFFB45309))))
+                .border(2.dp, Color(0xFFFEF08A), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Text(playerAvatar, fontSize = 26.sp)
+            Text(playerAvatar, fontSize = 18.sp)
         }
-        Spacer(Modifier.height(3.dp))
-        OutlinedGameText(
-            text = playerName,
-            fontSize = 11.5.sp,
-            outlineWidthPx = 3.5f,
-            maxLines = 1,
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                text = "$playerName · Lv.${level.formatLocalized(bengaliDigits)}",
+                color = Color.White,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 120.dp),
+            )
+            Box(
+                Modifier
+                    .width(72.dp)
+                    .height(5.dp)
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(Color.Black.copy(alpha = 0.45f)),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(xpFrac)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(Brush.horizontalGradient(listOf(Color(0xFF4ADE80), Color(0xFFFACC15)))),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AlponaWinsPill(
+    wins: Int,
+    bengaliDigits: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        modifier = Modifier
+            .shadow(6.dp, RoundedCornerShape(999.dp))
+            .clip(RoundedCornerShape(999.dp))
+            .background(Brush.verticalGradient(listOf(Color(0xFF134E4A), Color(0xFF042F2E))))
+            .border(1.6.dp, Color(0xFFFBBF24), RoundedCornerShape(999.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+    ) {
+        Text("🏆", fontSize = 14.sp)
+        Text(
+            text = stringResource(R.string.home_wins_pill, wins.formatLocalized(bengaliDigits)),
+            color = Color(0xFFFDE047),
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = 12.5.sp,
         )
+    }
+}
+
+@Composable
+private fun HomeSectionHeader(
+    title: String,
+    badge: String,
+    vip: Boolean,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = title,
+            color = if (vip) Color(0xFFFEF08A) else Color(0xFF99F6E4),
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = 11.5.sp,
+        )
+        Box(
+            Modifier
+                .clip(RoundedCornerShape(99.dp))
+                .background(
+                    if (vip) Brush.horizontalGradient(listOf(Color(0xFFF59E0B), Color(0xFFEAB308)))
+                    else Brush.horizontalGradient(listOf(Color(0x33FFFFFF), Color(0x22FFFFFF))),
+                )
+                .padding(horizontal = 8.dp, vertical = 2.5.dp),
+        ) {
+            Text(
+                text = badge,
+                color = if (vip) Color(0xFF451A03) else Color(0xFFE2E8F0),
+                fontWeight = FontWeight.Black,
+                fontSize = 10.sp,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TeamLuduExclusiveAlponaCard(
+    bengaliDigits: Boolean,
+    onPlayTeam: () -> Unit,
+    onMyRules: () -> Unit,
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .shadow(10.dp, RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(22.dp))
+            .background(Brush.verticalGradient(listOf(Color(0xFF7F1D1D), Color(0xFF450A0A))))
+            .border(2.2.dp, Color(0xFFFBBF24), RoundedCornerShape(22.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                OutlinedGameText(
+                    text = "👑 ${stringResource(R.string.mode_card_team_2v2)}",
+                    fontSize = 16.5.sp,
+                    fillColor = Color(0xFFFEF08A),
+                    outlineColor = Color(0xFF450A0A),
+                    outlineWidthPx = 4.5f,
+                    textAlign = TextAlign.Start,
+                )
+                Text(
+                    text = "${stringResource(R.string.team_a)}  •  ${stringResource(R.string.team_b)}",
+                    color = Color(0xFFFDE68A),
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFFFBBF24))
+                    .padding(horizontal = 9.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    text = "2v2".toLocalizedDigits(bengaliDigits),
+                    color = Color(0xFF450A0A),
+                    fontWeight = FontWeight.Black,
+                    fontSize = 12.sp,
+                )
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Glossy3DButton(
+                text = stringResource(R.string.team_play_btn),
+                onClick = onPlayTeam,
+                modifier = Modifier.weight(1.3f),
+                topColor = Color(0xFFFDE047),
+                bottomColor = Color(0xFFD97706),
+                lipColor = Color(0xFF92400E),
+                borderColor = Color(0xFFFEF9C3),
+                textOutlineColor = Color(0xFF451A03),
+                height = 44.dp,
+                fontSize = 13.sp,
+                cornerRadius = 14.dp,
+            )
+            Glossy3DButton(
+                text = stringResource(R.string.team_my_rules_short),
+                onClick = onMyRules,
+                modifier = Modifier.weight(1f),
+                topColor = Color(0xFF991B1B),
+                bottomColor = Color(0xFF7F1D1D),
+                lipColor = Color(0xFF450A0A),
+                borderColor = Color(0xFFFBBF24),
+                textOutlineColor = Color(0xFF450A0A),
+                height = 44.dp,
+                fontSize = 12.5.sp,
+                cornerRadius = 14.dp,
+            )
+        }
     }
 }
 
@@ -611,7 +816,7 @@ fun OnlineHubScreen(vm: GameViewModel) {
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFF0E296B))
+                        .background(Color(0xFF134E4A))
                         .border(1.8.dp, LudoColors.GoldLight, CircleShape),
                 ) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = Color.White)
@@ -646,8 +851,8 @@ fun OnlineHubScreen(vm: GameViewModel) {
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
-                topColor = Color(0xFF133378),
-                bottomColor = Color(0xFF081A45),
+                topColor = Color(0xFF134E4A),
+                bottomColor = Color(0xFF042F2E),
                 borderColor = LudoColors.GoldLight,
                 cornerRadius = 22.dp,
                 contentPadding = PaddingValues(14.dp),
@@ -1682,6 +1887,8 @@ private fun PassAndPlaySetupScreen(
     val activeCount = activeSeats.size
     val variationDescRes = when (vm.offlineVariation) {
         OfflineVariation.CLASSIC -> R.string.variation_classic_desc
+        OfflineVariation.QUICK -> R.string.variation_quick_desc
+        OfflineVariation.RUSH -> R.string.variation_rush_desc
         OfflineVariation.ARROW -> R.string.variation_arrow_desc
         OfflineVariation.BLITZ -> R.string.variation_blitz_desc
         OfflineVariation.MASTER -> R.string.variation_master_desc
@@ -1713,7 +1920,7 @@ private fun PassAndPlaySetupScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                // 1. SELECT VARIATION (Classic / Arrow / Blitz / Master)
+                // 1. SELECT VARIATION (Ludo King Commercial Modes: Classic / Quick / Rush / Arrow / Master)
                 OutlinedGameText(
                     text = stringResource(R.string.select_variation),
                     fontSize = 15.5.sp,
@@ -1726,34 +1933,21 @@ private fun PassAndPlaySetupScreen(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.Top,
                 ) {
-                    VariationBadge3D(
-                        variation = OfflineVariation.CLASSIC,
-                        label = stringResource(R.string.variation_classic),
-                        selected = vm.offlineVariation == OfflineVariation.CLASSIC,
-                        onClick = { vm.selectOfflineVariation(OfflineVariation.CLASSIC) },
-                        modifier = Modifier.weight(1f),
-                    )
-                    VariationBadge3D(
-                        variation = OfflineVariation.ARROW,
-                        label = stringResource(R.string.variation_arrow),
-                        selected = vm.offlineVariation == OfflineVariation.ARROW,
-                        onClick = { vm.selectOfflineVariation(OfflineVariation.ARROW) },
-                        modifier = Modifier.weight(1f),
-                    )
-                    VariationBadge3D(
-                        variation = OfflineVariation.BLITZ,
-                        label = stringResource(R.string.variation_blitz),
-                        selected = vm.offlineVariation == OfflineVariation.BLITZ,
-                        onClick = { vm.selectOfflineVariation(OfflineVariation.BLITZ) },
-                        modifier = Modifier.weight(1f),
-                    )
-                    VariationBadge3D(
-                        variation = OfflineVariation.MASTER,
-                        label = stringResource(R.string.variation_master),
-                        selected = vm.offlineVariation == OfflineVariation.MASTER,
-                        onClick = { vm.selectOfflineVariation(OfflineVariation.MASTER) },
-                        modifier = Modifier.weight(1f),
-                    )
+                    listOf(
+                        OfflineVariation.CLASSIC to R.string.variation_classic,
+                        OfflineVariation.QUICK to R.string.variation_quick,
+                        OfflineVariation.RUSH to R.string.variation_rush,
+                        OfflineVariation.ARROW to R.string.variation_arrow,
+                        OfflineVariation.MASTER to R.string.variation_master,
+                    ).forEach { (variation, labelRes) ->
+                        VariationBadge3D(
+                            variation = variation,
+                            label = stringResource(labelRes),
+                            selected = vm.offlineVariation == variation,
+                            onClick = { vm.selectOfflineVariation(variation) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
 
                 Text(
@@ -1912,37 +2106,6 @@ private fun PassAndPlaySetupScreen(
                 }
 
                 // 3. Play TEAM UP mode checkbox
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { vm.updateOfflineTeamUp(!vm.offlineTeamUp) }
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                ) {
-                    OutlinedGameText(
-                        text = stringResource(R.string.play_team_up_mode),
-                        fontSize = 15.sp,
-                        fillColor = Color.White,
-                        outlineWidthPx = 4f,
-                    )
-                    RoyalSquareCheckbox(
-                        checked = vm.offlineTeamUp,
-                        onClick = { vm.updateOfflineTeamUp(!vm.offlineTeamUp) },
-                        size = 32.dp,
-                    )
-                }
-
-                if (vm.offlineTeamUp) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        TeamLinkBadge(PlayerColor.RED, stringResource(R.string.team_a), highlighted = true)
-                        TeamLinkBadge(PlayerColor.GREEN, stringResource(R.string.team_b), highlighted = true)
-                    }
-                }
-
                 // 4. Glossy Green START Button with Gold Rim
                 Glossy3DButton(
                     text = stringResource(R.string.start_game),
@@ -1981,7 +2144,7 @@ private fun VariationBadge3D(
     ) {
         Box(
             Modifier
-                .size(if (selected) 66.dp else 58.dp)
+                .size(if (selected) 56.dp else 48.dp)
                 .shadow(if (selected) 8.dp else 2.dp, CircleShape)
                 .clip(CircleShape)
                 .background(
@@ -1992,7 +2155,7 @@ private fun VariationBadge3D(
                     },
                 )
                 .border(
-                    width = if (selected) 3.dp else 1.8.dp,
+                    width = if (selected) 2.6.dp else 1.6.dp,
                     color = if (selected) Color.White else Color(0xFF64748B),
                     shape = CircleShape,
                 ),
@@ -2003,36 +2166,48 @@ private fun VariationBadge3D(
                     imageVector = Icons.Filled.Star,
                     contentDescription = label,
                     tint = if (selected) Color(0xFFDB2777) else Color(0xFFCBD5E1),
-                    modifier = Modifier.size(if (selected) 34.dp else 28.dp),
+                    modifier = Modifier.size(if (selected) 28.dp else 24.dp),
+                )
+                OfflineVariation.QUICK -> Icon(
+                    imageVector = Icons.Filled.Bolt,
+                    contentDescription = label,
+                    tint = if (selected) Color(0xFF0F766E) else Color(0xFFCBD5E1),
+                    modifier = Modifier.size(if (selected) 28.dp else 24.dp),
+                )
+                OfflineVariation.RUSH -> Icon(
+                    imageVector = Icons.Filled.Timer,
+                    contentDescription = label,
+                    tint = if (selected) Color(0xFFB91C1C) else Color(0xFFCBD5E1),
+                    modifier = Modifier.size(if (selected) 26.dp else 22.dp),
                 )
                 OfflineVariation.ARROW -> Icon(
                     imageVector = Icons.Filled.NorthEast,
                     contentDescription = label,
                     tint = if (selected) Color(0xFF065F46) else Color(0xFFCBD5E1),
-                    modifier = Modifier.size(if (selected) 32.dp else 26.dp),
+                    modifier = Modifier.size(if (selected) 26.dp else 22.dp),
                 )
                 OfflineVariation.BLITZ -> Icon(
                     imageVector = Icons.Filled.Bolt,
                     contentDescription = label,
                     tint = if (selected) Color(0xFF1E3A8A) else Color(0xFFCBD5E1),
-                    modifier = Modifier.size(if (selected) 34.dp else 28.dp),
+                    modifier = Modifier.size(if (selected) 28.dp else 24.dp),
                 )
                 OfflineVariation.MASTER -> OutlinedGameText(
-                    text = "2",
-                    fontSize = if (selected) 26.sp else 22.sp,
+                    text = "M",
+                    fontSize = if (selected) 22.sp else 18.sp,
                     fillColor = if (selected) Color.White else Color(0xFFCBD5E1),
                     outlineColor = if (selected) Color(0xFF78350F) else Color(0xFF0F172A),
-                    outlineWidthPx = 5f,
+                    outlineWidthPx = 4.5f,
                 )
             }
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(5.dp))
         OutlinedGameText(
             text = label,
-            fontSize = 12.sp,
+            fontSize = 11.sp,
             fillColor = if (selected) Color.White else Color(0xFF94A3B8),
             outlineColor = if (selected) Color(0xFF091533) else Color(0xFF0F172A),
-            outlineWidthPx = if (selected) 4f else 2.5f,
+            outlineWidthPx = if (selected) 3.5f else 2f,
             maxLines = 1,
         )
     }
@@ -2381,6 +2556,8 @@ fun LobbyScreen(
                     val currentVar = vm.rules.detectVariation()
                     val varDescRes = when (currentVar) {
                         OfflineVariation.CLASSIC -> R.string.variation_classic_desc
+                        OfflineVariation.QUICK -> R.string.variation_quick_desc
+                        OfflineVariation.RUSH -> R.string.variation_rush_desc
                         OfflineVariation.ARROW -> R.string.variation_arrow_desc
                         OfflineVariation.BLITZ -> R.string.variation_blitz_desc
                         OfflineVariation.MASTER -> R.string.variation_master_desc
@@ -2389,26 +2566,6 @@ fun LobbyScreen(
                         modifier = Modifier.fillMaxWidth(),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                     ) {
-                        // Top mode switcher right inside Wi-Fi / Bluetooth: Standard Ludo vs Team Ludo
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Royal3DChip(
-                                label = stringResource(R.string.mp_tab_standard),
-                                selected = !vm.isTeamLuduSession,
-                                enabled = isHost,
-                                onClick = { vm.selectMultiplayerTeamLudu(false) },
-                            )
-                            Royal3DChip(
-                                label = stringResource(R.string.mp_tab_team_ludu),
-                                selected = vm.isTeamLuduSession,
-                                enabled = isHost,
-                                onClick = { vm.selectMultiplayerTeamLudu(true) },
-                            )
-                        }
-                        Spacer(Modifier.height(10.dp))
-
                         if (vm.isTeamLuduSession) {
                             OutlinedGameText(
                                 text = stringResource(R.string.team_2v2_only_rules_title),
@@ -2452,8 +2609,9 @@ fun LobbyScreen(
                             ) {
                                 listOf(
                                     OfflineVariation.CLASSIC to R.string.variation_classic,
+                                    OfflineVariation.QUICK to R.string.variation_quick,
+                                    OfflineVariation.RUSH to R.string.variation_rush,
                                     OfflineVariation.ARROW to R.string.variation_arrow,
-                                    OfflineVariation.BLITZ to R.string.variation_blitz,
                                     OfflineVariation.MASTER to R.string.variation_master,
                                 ).forEach { (variation, labelRes) ->
                                     VariationBadge3D(
@@ -2474,39 +2632,6 @@ fun LobbyScreen(
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth(),
                             )
-                            Spacer(Modifier.height(10.dp))
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable(enabled = isHost) { vm.updateMultiplayerTeamUp(!vm.rules.teamPlay) }
-                                    .padding(vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
-                            ) {
-                                OutlinedGameText(
-                                    text = stringResource(R.string.play_team_up_mode),
-                                    fontSize = 14.sp,
-                                    fillColor = Color.White,
-                                    outlineWidthPx = 3.5f,
-                                )
-                                Spacer(Modifier.width(10.dp))
-                                RoyalSquareCheckbox(
-                                    checked = vm.rules.teamPlay,
-                                    onClick = { if (isHost) vm.updateMultiplayerTeamUp(!vm.rules.teamPlay) },
-                                    size = 28.dp,
-                                )
-                            }
-                            if (vm.rules.teamPlay) {
-                                Spacer(Modifier.height(8.dp))
-                                Row(
-                                    Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    TeamLinkBadge(PlayerColor.RED, stringResource(R.string.team_a), highlighted = true)
-                                    TeamLinkBadge(PlayerColor.GREEN, stringResource(R.string.team_b), highlighted = true)
-                                }
-                            }
                         }
                     }
                 }
@@ -3620,6 +3745,12 @@ private fun GameTopCrestBar3D(
         EventType.NO_MOVE -> stringResource(R.string.ev_no_move, nameOf(ev.player), ev.dice).toLocalizedDigits(bengaliDigits)
         EventType.THREE_SIXES -> stringResource(R.string.ev_three_sixes, nameOf(ev.player))
         else -> buildList {
+            if (vm.rules.rushDurationSeconds > 0) {
+                val mins = vm.rushRemainingSeconds / 60
+                val secs = vm.rushRemainingSeconds % 60
+                val clock = "%02d:%02d".format(mins, secs).toLocalizedDigits(bengaliDigits)
+                add("⏱ $clock")
+            }
             if (vm.rules.teamPlay) add("2v2".toLocalizedDigits(bengaliDigits))
             if (vm.rules.turnTimerSeconds > 0) {
                 add(stringResource(R.string.timer_seconds, vm.rules.turnTimerSeconds).toLocalizedDigits(bengaliDigits))
@@ -3724,19 +3855,25 @@ private fun CourtDicePod3D(
 
     val p = state.players[playerIdx]
     val seat = vm.gameSeats.getOrNull(playerIdx)
+    val bengaliDigits = isBanglaLocale()
     val isCurrent = playerIdx == state.current && state.phase != Phase.OVER
     val canRollHere = isCurrent && vm.isMyTurn && state.phase == Phase.ROLL
     val bubble = vm.chatBubbles[courtColor]
+    val isMyPod = courtColor == vm.myPrimaryCourtColor
+    val isSpeaking = vm.voiceChat.isJoined && (
+        (isMyPod && vm.voiceChat.isLocalSpeaking) ||
+            (!isMyPod && seat?.type == SeatType.REMOTE && vm.voiceChat.isRemoteSpeaking)
+        )
 
     val bgBrush = if (isCurrent) {
-        Brush.verticalGradient(listOf(Color(0xFF1F5BD6), Color(0xFF103385)))
+        Brush.verticalGradient(listOf(Color(0xFF0F766E), Color(0xFF134E4A)))
     } else {
-        Brush.verticalGradient(listOf(Color(0xFF102A6B), Color(0xFF071740)))
+        Brush.verticalGradient(listOf(Color(0xFF0A2D38), Color(0xFF06181F)))
     }
     val borderBrush = if (isCurrent) {
-        Brush.verticalGradient(listOf(Color(0xFF86EFAC), LudoColors.GoldLight, Color(0xFF22C55E)))
+        Brush.verticalGradient(listOf(Color(0xFFFEF08A), LudoColors.Gold, Color(0xFF4ADE80)))
     } else {
-        Brush.verticalGradient(listOf(courtColor.ui.copy(alpha = 0.65f), LudoColors.GoldDeep.copy(alpha = 0.7f)))
+        Brush.verticalGradient(listOf(courtColor.ui.copy(alpha = 0.7f), LudoColors.GoldDeep.copy(alpha = 0.75f)))
     }
 
     @Composable
@@ -3756,6 +3893,99 @@ private fun CourtDicePod3D(
         }
     }
 
+    @Composable
+    fun PlayerAvatarWithVoiceRing() {
+        val avSize = if (compact) 30.dp else 34.dp
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(avSize + 8.dp)) {
+            if (isSpeaking) {
+                val pulse = rememberInfiniteTransition(label = "voicePulse")
+                val ringScale by pulse.animateFloat(
+                    initialValue = 0.92f,
+                    targetValue = 1.26f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(750, easing = FastOutSlowInEasing),
+                        repeatMode = RepeatMode.Restart,
+                    ),
+                    label = "voiceRingScale",
+                )
+                val ringAlpha by pulse.animateFloat(
+                    initialValue = 0.85f,
+                    targetValue = 0f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(750, easing = FastOutSlowInEasing),
+                        repeatMode = RepeatMode.Restart,
+                    ),
+                    label = "voiceRingAlpha",
+                )
+                Box(
+                    Modifier
+                        .size(avSize)
+                        .graphicsLayer {
+                            scaleX = ringScale
+                            scaleY = ringScale
+                            alpha = ringAlpha
+                        }
+                        .border(2.2.dp, Color(0xFF4ADE80), CircleShape),
+                )
+            }
+            Box(
+                Modifier
+                    .size(avSize)
+                    .clip(CircleShape)
+                    .background(Color(0xFF042F2E))
+                    .border(
+                        width = if (isSpeaking) 2.2.dp else 1.5.dp,
+                        color = if (isSpeaking) Color(0xFF4ADE80) else LudoColors.GoldLight,
+                        shape = CircleShape,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(seat?.avatar ?: "🎲", fontSize = if (compact) 14.sp else 16.sp)
+            }
+        }
+    }
+
+    @Composable
+    fun PlayerPodInfo(alignEnd: Boolean, infoModifier: Modifier) {
+        Column(
+            modifier = infoModifier,
+            horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            OutlinedGameText(
+                text = seat?.name ?: p.name,
+                fontSize = if (compact) 12.5.sp else 14.sp,
+                fillColor = if (isCurrent) Color(0xFFFFF59D) else Color.White,
+                outlineWidthPx = 3.5f,
+                textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
+                maxLines = 1,
+            )
+            if (vm.rules.rushDurationSeconds > 0 || vm.rules.maxMissedTurns > 0) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (vm.rules.rushDurationSeconds > 0) {
+                        Text(
+                            text = "★ ${p.score.formatLocalized(bengaliDigits)}",
+                            color = Color(0xFFFDE047),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                        )
+                    }
+                    if (vm.rules.maxMissedTurns > 0) {
+                        val total = vm.rules.maxMissedTurns.coerceIn(1, 3)
+                        val left = (total - p.missedTurns).coerceIn(0, total)
+                        Text(
+                            text = "❤️".repeat(left) + "🖤".repeat(total - left),
+                            fontSize = 9.sp,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     Box(modifier) {
         Row(
             Modifier
@@ -3764,34 +3994,18 @@ private fun CourtDicePod3D(
                 .shadow(if (isCurrent) 8.dp else 3.dp, podShape)
                 .clip(podShape)
                 .background(bgBrush)
-                .border(width = if (isCurrent) 2.8.dp else 1.5.dp, brush = borderBrush, shape = podShape)
-                .padding(horizontal = 10.dp),
+                .border(width = if (isCurrent) 2.6.dp else 1.5.dp, brush = borderBrush, shape = podShape)
+                .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (isRightSide) {
                 CourtDiceSlot()
-                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                    OutlinedGameText(
-                        text = seat?.name ?: p.name,
-                        fontSize = if (compact) 13.5.sp else 15.sp,
-                        fillColor = if (isCurrent) Color(0xFFFFF59D) else Color.White,
-                        outlineWidthPx = 4f,
-                        textAlign = TextAlign.End,
-                        maxLines = 1,
-                    )
-                }
+                PlayerPodInfo(alignEnd = true, infoModifier = Modifier.weight(1f))
+                PlayerAvatarWithVoiceRing()
             } else {
-                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                    OutlinedGameText(
-                        text = seat?.name ?: p.name,
-                        fontSize = if (compact) 13.5.sp else 15.sp,
-                        fillColor = if (isCurrent) Color(0xFFFFF59D) else Color.White,
-                        outlineWidthPx = 4f,
-                        textAlign = TextAlign.Start,
-                        maxLines = 1,
-                    )
-                }
+                PlayerAvatarWithVoiceRing()
+                PlayerPodInfo(alignEnd = false, infoModifier = Modifier.weight(1f))
                 CourtDiceSlot()
             }
         }

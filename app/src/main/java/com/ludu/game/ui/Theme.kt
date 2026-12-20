@@ -62,26 +62,26 @@ object LudoColors {
     val Orange = Color(0xFFF97316)
 
     fun paletteFor(skin: BoardSkin): BoardPalette = when (skin) {
-        // Default: Rich Deep-Blue Textured 3D Arena + Crisp White & Vibrant Quadrant Board (Reference 1 & 2!)
+        // Default: Bangla Royal Alpona — Deep Peacock Teal, Antique Gold & Warm Ivory Board
         BoardSkin.ROYAL_CLASSIC -> BoardPalette(
             skin = skin,
             isDark = true,
-            appBgTop = Color(0xFF0D3282),
-            appBgMid = Color(0xFF0A2668),
-            appBgBottom = Color(0xFF05143D),
-            spotlightGlow = Color(0xFF1F5CC7),
-            cardBg = Color(0xFF113C94),
-            cardBgBottom = Color(0xFF092360),
+            appBgTop = Color(0xFF0F4C5C),
+            appBgMid = Color(0xFF0A2D38),
+            appBgBottom = Color(0xFF06181F),
+            spotlightGlow = Color(0xFF1A6B7C),
+            cardBg = Color(0xFF134E4A),
+            cardBgBottom = Color(0xFF042F2E),
             cardBorder = Color(0xFFFBBF24),
             textPrimary = Color(0xFFFFFFFF),
-            textSecondary = Color(0xFFBFDBFE),
-            accentGold = Color(0xFFFFD54F),
-            boardSurface = Color(0xFFFFFFFF),
-            boardAltCell = Color(0xFFF8FAFC),
+            textSecondary = Color(0xFF99F6E4),
+            accentGold = Color(0xFFFDE047),
+            boardSurface = Color(0xFFFFFBEB),
+            boardAltCell = Color(0xFFFEF3C7),
             boardLine = Color(0xFF94A3B8),
-            boardFrame = Color(0xFFF59E0B),
+            boardFrame = Color(0xFFD97706),
             yardInner = Color(0xFFFFFFFF),
-            starColor = Color(0xFF64748B),
+            starColor = Color(0xFFB45309),
         )
         // Midnight Gold 3D Arena: Deep Sapphire-Obsidian + Glowing Dark Board
         BoardSkin.MIDNIGHT_ARENA -> BoardPalette(

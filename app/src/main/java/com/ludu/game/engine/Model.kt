@@ -82,6 +82,10 @@ data class PlayerState(
     val sixes: Int = 0,
     /** Total moves performed by this player/seat. */
     val moves: Int = 0,
+    /** Live score for Ludo King Rush Mode (steps + captures + home bonus). */
+    val score: Int = 0,
+    /** Consecutive/total timed-out turns for Ludo King 3-Life (heart) rule. */
+    val missedTurns: Int = 0,
     /** Free-form counters that custom/regional rules may use. */
     val flags: Map<String, Int> = emptyMap(),
 ) {

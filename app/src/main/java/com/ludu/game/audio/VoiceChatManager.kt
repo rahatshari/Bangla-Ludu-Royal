@@ -37,6 +37,8 @@ class VoiceChatManager(private val appContext: Context) {
     var remotePeerCount by mutableIntStateOf(0); private set
     var activeChannel by mutableStateOf(""); private set
     var errorMessage by mutableStateOf<String?>(null); private set
+    var isLocalSpeaking by mutableStateOf(false); private set
+    var isRemoteSpeaking by mutableStateOf(false); private set
 
     private val rtcEventHandler = object : IRtcEngineEventHandler() {
         override fun onJoinChannelSuccess(channel: String?, uid: Int, elapsed: Int) {
@@ -49,7 +51,25 @@ class VoiceChatManager(private val appContext: Context) {
                 try {
                     rtcEngine?.setEnableSpeakerphone(isSpeakerOn)
                     rtcEngine?.muteLocalAudioStream(isMuted)
+                    rtcEngine?.enableAudioVolumeIndication(350, 3, true)
                 } catch (_: Throwable) {}
+            }
+        }
+
+        override fun onAudioVolumeIndication(speakers: Array<out AudioVolumeInfo>?, totalVolume: Int) {
+            var local = false
+            var remote = false
+            if (speakers != null) {
+                for (info in speakers) {
+                    if (info.volume >= 22) {
+                        if (info.uid == 0) local = true else remote = true
+                    }
+                }
+            }
+            val finalLocal = local && !isMuted
+            mainHandler.post {
+                if (isLocalSpeaking != finalLocal) isLocalSpeaking = finalLocal
+                if (isRemoteSpeaking != remote) isRemoteSpeaking = remote
             }
         }
 
@@ -64,6 +84,7 @@ class VoiceChatManager(private val appContext: Context) {
             mainHandler.post {
                 remoteUids.remove(uid)
                 remotePeerCount = remoteUids.size
+                if (remoteUids.isEmpty()) isRemoteSpeaking = false
             }
         }
 
@@ -72,6 +93,8 @@ class VoiceChatManager(private val appContext: Context) {
                 cancelJoinTimeout()
                 isJoined = false
                 isConnecting = false
+                isLocalSpeaking = false
+                isRemoteSpeaking = false
                 remoteUids.clear()
                 remotePeerCount = 0
                 activeChannel = ""
@@ -203,6 +226,7 @@ class VoiceChatManager(private val appContext: Context) {
     fun toggleMute() {
         val next = !isMuted
         isMuted = next
+        if (next) isLocalSpeaking = false
         try {
             rtcEngine?.muteLocalAudioStream(next)
         } catch (_: Throwable) {}
@@ -223,6 +247,8 @@ class VoiceChatManager(private val appContext: Context) {
         } catch (_: Throwable) {}
         isJoined = false
         isConnecting = false
+        isLocalSpeaking = false
+        isRemoteSpeaking = false
         remoteUids.clear()
         remotePeerCount = 0
         activeChannel = ""

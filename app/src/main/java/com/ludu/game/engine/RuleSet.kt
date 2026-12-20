@@ -90,11 +90,19 @@ data class RuleSet(
     val turnTimerSeconds: Int = 0,
     /** Arrow variation: landing on one of the 4 arrow squares boosts the pawn forward by [Board.ARROW_BOOST] cells. */
     val arrowMode: Boolean = false,
+    /** Number of tokens required in Home to win (Classic: 4; Ludo King Quick Mode: 1). */
+    val tokensToWin: Int = 4,
+    /** Match countdown duration in seconds for Ludo King Rush Mode (0 = unlimited, 300 = 5-minute Rush). */
+    val rushDurationSeconds: Int = 0,
+    /** Ludo King 3-Life rule: max missed turns before auto AI takeover (0 = disabled, 3 = standard timed). */
+    val maxMissedTurns: Int = 0,
     /** IDs of extra custom regional rules (see [RegionalRules]) that are switched on. */
     val customRules: Set<String> = emptySet(),
 ) {
     /** Infers which standard variation this [RuleSet] corresponds to (for multiplayer lobby sync). */
     fun detectVariation(): OfflineVariation = when {
+        rushDurationSeconds > 0 -> OfflineVariation.RUSH
+        tokensToWin == 1 -> OfflineVariation.QUICK
         arrowMode -> OfflineVariation.ARROW
         quickMode -> OfflineVariation.BLITZ
         mustCaptureToEnterHome -> OfflineVariation.MASTER
@@ -103,8 +111,8 @@ data class RuleSet(
 
     companion object {
         /**
-         * Pure standard classic Ludo rules used across all non-Team-2v2 modes
-         * (Vs Computer, Play with Friends, standard Wi-Fi, and standard Bluetooth).
+         * Pure standard commercial Ludo rules (Ludo King / Ludo Club standard) used across all
+         * non-Team-2v2 modes (Online, Vs Computer, Pass & Play, Wi-Fi, and Bluetooth).
          */
         fun standardLudo(turnTimerSeconds: Int = 0): RuleSet = RuleSet(
             teamPlay = false,
@@ -124,10 +132,13 @@ data class RuleSet(
             startWithOneOut = false,
             turnTimerSeconds = turnTimerSeconds,
             arrowMode = false,
+            tokensToWin = 4,
+            rushDurationSeconds = 0,
+            maxMissedTurns = if (turnTimerSeconds > 0) 3 else 0,
             customRules = emptySet(),
         )
 
-        /** Builds rules for the 4 offline Pass & Play variations (Classic, Arrow, Blitz, Master) with optional Team Up. */
+        /** Builds rules for commercial Ludo King variations (Classic, Quick, Rush, Arrow, Blitz, Master). */
         fun forOfflineVariation(
             variation: OfflineVariation,
             teamUp: Boolean = false,
@@ -135,6 +146,16 @@ data class RuleSet(
         ): RuleSet {
             val base = when (variation) {
                 OfflineVariation.CLASSIC -> standardLudo(turnTimerSeconds)
+                OfflineVariation.QUICK -> standardLudo(turnTimerSeconds).copy(
+                    tokensToWin = 1,
+                    mustCaptureToEnterHome = true,
+                    startWithOneOut = true,
+                )
+                OfflineVariation.RUSH -> standardLudo(turnTimerSeconds.coerceAtLeast(15)).copy(
+                    rushDurationSeconds = 300,
+                    startWithOneOut = true,
+                    maxMissedTurns = 3,
+                )
                 OfflineVariation.ARROW -> standardLudo(turnTimerSeconds).copy(arrowMode = true)
                 OfflineVariation.BLITZ -> standardLudo(turnTimerSeconds).copy(
                     quickMode = true,
@@ -153,6 +174,8 @@ data class RuleSet(
 
 enum class OfflineVariation {
     CLASSIC,
+    QUICK,
+    RUSH,
     ARROW,
     BLITZ,
     MASTER,

@@ -605,6 +605,7 @@ fun LudoBoard(
     val hopAnim = remember { Animatable(1f) }
     val captureAnim = remember { Animatable(1f) }
     val burstProgress = remember { Animatable(1f) }
+    val shakeX = remember { Animatable(0f) }
     var burstCenter by remember { mutableStateOf<Offset?>(null) }
     var burstColor by remember { mutableStateOf(LudoColors.Gold) }
 
@@ -641,7 +642,7 @@ fun LudoBoard(
                 animationSpec = tween(durationMillis = (steps * HOP_MS_PER_STEP).toInt(), easing = LinearEasing),
             )
 
-            // Stage 2: Impact at destination square -> trigger shockwave burst AND return captured victims to Yard!
+            // Stage 2: Impact at destination square -> trigger shockwave burst, capture micro-shake AND return captured victims!
             val destPos = rotateBoardOffset(basePosition(ownerColor, ev.toPos, ev.movedToken), normQ)
             val hasCaptures = ev.capturedTokens.isNotEmpty()
             val reachedFinish = ev.toPos == Board.FINISH
@@ -655,6 +656,11 @@ fun LudoBoard(
                         burstProgress.animateTo(1f, tween(480, easing = FastOutSlowInEasing))
                     }
                     if (hasCaptures) {
+                        launch {
+                            for (dx in listOf(-9f, 8f, -6f, 4f, 0f)) {
+                                shakeX.animateTo(dx, tween(42, easing = LinearEasing))
+                            }
+                        }
                         launch {
                             val returnMs = captureReturnMsFor(ev.capturedTokens.size).toInt()
                             captureAnim.animateTo(1f, tween(durationMillis = returnMs, easing = FastOutSlowInEasing))
@@ -708,6 +714,7 @@ fun LudoBoard(
     Box(
         modifier
             .aspectRatio(1f)
+            .graphicsLayer { translationX = shakeX.value }
             .shadow(14.dp, RoundedCornerShape(14.dp), clip = false)
             .background(
                 brush = Brush.verticalGradient(listOf(LudoColors.GoldLight, palette.boardFrame, Color(0xFF92400E))),

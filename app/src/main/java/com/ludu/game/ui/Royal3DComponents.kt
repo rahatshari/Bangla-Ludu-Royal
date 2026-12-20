@@ -190,45 +190,36 @@ fun RoyalTexturedBackground(
                 center = Offset(w * 0.5f, h * 0.5f),
                 radius = maxOf(w, h) * 0.75f,
             )
-            val tileStep = (minOf(w, h) / 5.2f).coerceAtLeast(64f)
+            val alponaStep = (minOf(w, h) / 4.2f).coerceAtLeast(78f)
             onDrawBehind {
                 drawRect(brush = baseBrush)
                 drawRect(brush = centerSpotlight)
 
-                // Subtle tilted Ludo board & dice watermark pattern (matching Reference 2 backdrop texture)
-                rotate(degrees = -18f, pivot = Offset(w * 0.5f, h * 0.5f)) {
-                    val lineCol = Color.White.copy(alpha = 0.038f)
-                    val dotCol = Color.White.copy(alpha = 0.032f)
-                    var x = -w * 0.4f
-                    var colIdx = 0
-                    while (x < w * 1.4f) {
-                        drawLine(lineCol, Offset(x, -h * 0.3f), Offset(x, h * 1.3f), strokeWidth = 1.5f)
-                        var y = -h * 0.3f
-                        var rowIdx = 0
-                        while (y < h * 1.3f) {
-                            if ((colIdx + rowIdx) % 3 == 0) {
-                                val pad = tileStep * 0.16f
-                                drawRoundRect(
-                                    color = lineCol,
-                                    topLeft = Offset(x + pad, y + pad),
-                                    size = Size(tileStep - pad * 2, tileStep - pad * 2),
-                                    cornerRadius = CornerRadius(tileStep * 0.18f),
-                                    style = Stroke(width = 1.4f),
-                                )
-                                val cx = x + tileStep * 0.5f
-                                val cy = y + tileStep * 0.5f
-                                val d = tileStep * 0.15f
-                                drawCircle(dotCol, tileStep * 0.048f, Offset(cx - d, cy - d))
-                                drawCircle(dotCol, tileStep * 0.048f, Offset(cx + d, cy - d))
-                                drawCircle(dotCol, tileStep * 0.048f, Offset(cx - d, cy + d))
-                                drawCircle(dotCol, tileStep * 0.048f, Offset(cx + d, cy + d))
-                            }
-                            y += tileStep
-                            rowIdx++
+                // Authentic Golden Bangla Alpona (আলপনা) geometric lotus & diamond motif
+                val ringCol = Color(0xFFFDE047).copy(alpha = 0.055f)
+                val dotCol = Color(0xFFFBBF24).copy(alpha = 0.075f)
+                val rOuter = alponaStep * 0.34f
+                val rInner = alponaStep * 0.16f
+                var y = alponaStep * 0.5f
+                var row = 0
+                while (y < h + alponaStep) {
+                    var x = if (row % 2 == 0) alponaStep * 0.5f else 0f
+                    while (x < w + alponaStep) {
+                        val center = Offset(x, y)
+                        drawCircle(ringCol, radius = rOuter, center = center, style = Stroke(width = 1.4f))
+                        drawCircle(ringCol, radius = rInner, center = center, style = Stroke(width = 1.2f))
+                        // 8-point Alpona lotus petals & bindu dots
+                        for (k in 0 until 8) {
+                            val angle = (k * PI / 4.0)
+                            val px = x + (cos(angle) * rOuter).toFloat()
+                            val py = y + (sin(angle) * rOuter).toFloat()
+                            drawCircle(dotCol, radius = 2.4f, center = Offset(px, py))
                         }
-                        x += tileStep
-                        colIdx++
+                        drawCircle(dotCol, radius = 3.0f, center = center)
+                        x += alponaStep
                     }
+                    y += alponaStep * 0.88f
+                    row++
                 }
                 drawRect(brush = vignette)
             }

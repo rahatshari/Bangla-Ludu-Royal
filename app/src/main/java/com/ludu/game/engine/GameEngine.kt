@@ -48,12 +48,16 @@ class GameEngine(
      * With [RuleSet.teamPlay] and [RuleSet.partnerSharedControl] enabled (the regional rule),
      * [roller] may freely move either their own tokens or their partner's tokens on any roll.
      */
+    /** Whether [player] has reached the required number of Home tokens for this [RuleSet] (4 in Classic, 1 in Ludo King Quick Mode). */
+    fun isPlayerFinished(player: PlayerState): Boolean =
+        player.tokens.count { it == Board.FINISH } >= rules.tokensToWin.coerceIn(1, 4)
+
     fun controllableOwners(state: GameState, roller: Int = state.current): List<Int> {
         if (!rules.teamPlay) return listOf(roller)
         val partner = partnerOf(state, roller)
         return when {
             rules.partnerSharedControl -> listOfNotNull(roller, partner)
-            state.players[roller].finished -> listOfNotNull(partner)
+            isPlayerFinished(state.players[roller]) -> listOfNotNull(partner)
             else -> listOf(roller)
         }
     }
@@ -219,12 +223,15 @@ class GameEngine(
                 hitIndices.forEach { idx -> capturedList += MoveChoice(q, idx) }
             }
         }
+        val stepPoints = if (from == Board.YARD) 1 else (to - from).coerceAtLeast(0)
+        val reachedHome = to == Board.FINISH
+        val gainedScore = stepPoints + captured * RUSH_CAPTURE_BONUS + if (reachedHome) RUSH_HOME_BONUS else 0
         players[roller] = players[roller].copy(
             captures = players[roller].captures + captured,
             moves = players[roller].moves + 1,
+            score = players[roller].score + gainedScore,
         )
 
-        val reachedHome = to == Board.FINISH
         val eventType = when {
             captured > 0 -> EventType.CAPTURED
             reachedHome -> EventType.REACHED_HOME
@@ -254,7 +261,7 @@ class GameEngine(
         var ranking = after.ranking
         if (rules.teamPlay) {
             val teamMembers = players.indices.filter { players[it].color.teamId == players[owner].color.teamId }
-            if (teamMembers.all { players[it].finished }) {
+            if (teamMembers.all { isPlayerFinished(players[it]) }) {
                 val orderedTeam = listOf(roller) + teamMembers.filter { it != roller }
                 val newlyRanked = orderedTeam.filter { it !in ranking }
                 if (newlyRanked.isNotEmpty()) {
@@ -262,7 +269,7 @@ class GameEngine(
                     after = after.copy(ranking = ranking, lastEvent = after.lastEvent.copy(type = EventType.PLAYER_FINISHED))
                 }
             }
-        } else if (players[owner].finished && owner !in ranking) {
+        } else if (isPlayerFinished(players[owner]) && owner !in ranking) {
             ranking = ranking + owner
             after = after.copy(ranking = ranking, lastEvent = after.lastEvent.copy(type = EventType.PLAYER_FINISHED))
         }
@@ -274,6 +281,61 @@ class GameEngine(
             ?: defaultExtra
 
         return nextTurn(after, extraTurn = extra, event = after.lastEvent)
+    }
+
+    /** Concludes a Ludo King Rush Mode match when the 5-minute timer expires, ranking remaining players by score. */
+    fun finishByRushScore(state: GameState): GameState {
+        if (state.phase == Phase.OVER) return state
+        val unfinished = state.players.indices.filter { it !in state.ranking }
+        val sortedRemaining = unfinished.sortedWith(
+            compareByDescending<Int> { state.players[it].score }
+                .thenByDescending { state.players[it].captures }
+                .thenByDescending { state.players[it].tokens.count { pos -> pos == Board.FINISH } },
+        )
+        val finalRanking = state.ranking + sortedRemaining
+        return state.copy(
+            phase = Phase.OVER,
+            ranking = finalRanking,
+            movable = emptyList(),
+            version = state.version + 1,
+            lastEvent = GameEvent(
+                type = EventType.GAME_OVER,
+                player = finalRanking.firstOrNull() ?: state.current,
+            ),
+        )
+    }
+
+    /**
+     * Records a timed-out turn for [playerIdx] under Ludo King's 3-Life rule.
+     * Returns `(updatedState, exceededLimit)` where `exceededLimit == true` once [RuleSet.maxMissedTurns] is reached.
+     */
+    fun recordMissedTurn(state: GameState, playerIdx: Int): Pair<GameState, Boolean> {
+        if (playerIdx !in state.players.indices) return state to false
+        val updatedPlayers = state.players.toMutableList()
+        val target = updatedPlayers[playerIdx]
+        val nextMissed = target.missedTurns + 1
+        updatedPlayers[playerIdx] = target.copy(missedTurns = nextMissed)
+        val updatedState = state.copy(players = updatedPlayers, version = state.version + 1)
+        val exceeded = rules.maxMissedTurns > 0 && nextMissed >= rules.maxMissedTurns
+        return updatedState to exceeded
+    }
+
+    /**
+     * Forfeits/skips the current player's turn (e.g. when they do not respond within 30s)
+     * and immediately starts the next unfinished player's turn in [Phase.ROLL].
+     */
+    fun skipTurn(state: GameState): GameState {
+        if (state.phase == Phase.OVER) return state
+        val skippedPlayer = state.current
+        val bumped = state.copy(
+            version = state.version + 1,
+            turnCount = state.turnCount + 1,
+        )
+        return nextTurn(
+            state = bumped,
+            extraTurn = false,
+            event = GameEvent(EventType.NO_MOVE, player = skippedPlayer, dice = state.dice),
+        )
     }
 
     // ------------------------------------------------------------------ turn handling
@@ -309,5 +371,10 @@ class GameEngine(
             movable = emptyList(),
             lastEvent = event,
         )
+    }
+
+    companion object {
+        const val RUSH_CAPTURE_BONUS = 15
+        const val RUSH_HOME_BONUS = 56
     }
 }

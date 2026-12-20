@@ -1,7 +1,7 @@
 {
-  "versionCode": 20900,
-  "versionName": "2.9.0",
+  "versionCode": 30000,
+  "versionName": "3.0.0",
   "apkUrl": "https://github.com/rahatshari/Bangla-Ludu-Royal/releases/latest/download/Bangla-Ludu-Royal.apk",
-  "notesBn": "v2.9.0: নতুন অনলাইন খেলুন পেজ (কোণায় নতুন রুম তৈরি ও অনলাইন বন্ধুদের লিস্ট), ইনভাইট এক্সেপ্ট করলেই সাথে সাথে লবিতে প্রবেশ, হোস্ট ফোনের স্লো সমস্যা সমাধান, ২ জনে বিপরীত কোটে বসা, ম্যাচ শেষে ভয়েস চালু রেখে সবাই প্লে এগেইন দিলে রিম্যাচ, এবং কেউ অফলাইন হলে বোর্ডের উপরে সাথে সাথে নোটিশ।",
-  "notesEn": "v2.9.0: Dedicated Online Hub page with corner Create Room & live online friends list, instant lobby entry on invite accept, major host performance optimization (zero SSE echo + auto message cleanup), 2-player opposite-court seating, persistent post-match connection & voice chat with Play Again voting, and live offline player banner above the board."
+  "notesBn": "v3.0.0 (মেজর আপডেট): নতুন 'বাংলা রয়্যাল আলপনা' প্রিমিয়াম UI, লুডু কিং-এর সম্পূর্ণ নিয়মাবলী (ক্লাসিক, কুইক, ৫ মিনিট রাশ ও স্কোর, অ্যারো, মাস্টার, ৩০ সেকেন্ড টার্ন টাইমার ও ৩-লাইফ রুল), ৩০ সেকেন্ডে রেসপন্স না করলে চাল বাদ হয়ে পরবর্তী প্লেয়ারের টার্ন, সম্পূর্ণ আলাদা এক্সক্লুসিভ টিম লুডু (২ বনাম ২), ভয়েস স্পিকিং রিং ও গুটি কাটার মাইক্রো-শেক ইফেক্ট!",
+  "notesEn": "v3.0.0 (Major Release): New Bangla Royal Alpona premium UI & golden Alpona backdrop, full Ludo King commercial rules (Classic, Quick, 5-Min Rush with live scoring, Arrow, Master, 30s turn timeout auto-skip, 3-Life hearts), strictly separate exclusive Team Ludo (2v2) card, live Voice Speaking Wave Rings, and capture micro-shake feedback."
 }

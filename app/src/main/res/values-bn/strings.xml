@@ -383,4 +383,18 @@
     <string name="rematch_ready_status">প্লে এগেইন: %1$s/%2$s জন প্রস্তুত ✓</string>
     <string name="rematch_waiting_btn">অপেক্ষা করুন…</string>
     <string name="player_offline_board_banner">%1$s অফলাইন হয়ে গেছে!</string>
+    <string name="variation_quick">কুইক</string>
+    <string name="variation_rush">রাশ</string>
+    <string name="variation_quick_desc">লুডু কিং কুইক — ১টি গুটি ঘরে তুললেই জয়, ঘরে ঢুকতে ১টি গুটি কাটতে হবে</string>
+    <string name="variation_rush_desc">৫ মিনিটের রাশ — চাল, কাটা (+১৫) ও ঘরে তোলা (+৫৬) পয়েন্টে সর্বোচ্চ স্কোরধারী জয়ী</string>
+    <string name="missed_turns_ai_takeover">%1$s ৩ বার দান মিস করায় AI চালু হয়েছে</string>
+    <string name="rush_score_pts">%1$s পয়েন্ট</string>
+    <string name="home_sec_standard">স্ট্যান্ডার্ড লুডু (লুডু কিং নিয়ম)</string>
+    <string name="home_badge_commercial">বাণিজ্যিক মোড</string>
+    <string name="home_sec_exclusive_team">এক্সক্লুসিভ কাস্টম মোড (সম্পূর্ণ আলাদা)</string>
+    <string name="home_badge_my_rules">★ আমার নিয়ম</string>
+    <string name="team_play_btn">▶ টিম ম্যাচ খেলুন</string>
+    <string name="team_my_rules_short">⚙️ আমার নিয়ম</string>
+    <string name="home_wins_pill">%1$s জয়</string>
+    <string name="turn_skipped_timeout">%1$s সময়মতো চাল না দেওয়ায় চাল বাদ হয়েছে!</string>
 </resources>
