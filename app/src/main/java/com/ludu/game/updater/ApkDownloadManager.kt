@@ -212,8 +212,8 @@ class ApkDownloadManager(
         } catch (_: Exception) {
             null
         }
-        installedVersionName = pkgInfo?.versionName ?: "3.0.0"
-        installedVersionCode = pkgInfo?.let { PackageInfoCompat.getLongVersionCode(it).toInt() } ?: 30000
+        installedVersionName = pkgInfo?.versionName ?: "3.1.0"
+        installedVersionCode = pkgInfo?.let { PackageInfoCompat.getLongVersionCode(it).toInt() } ?: 30100
         refreshExistingDownloadedApk()
         if (autoUpdateEnabled) {
             checkLatestVersion(silent = true, force = true)

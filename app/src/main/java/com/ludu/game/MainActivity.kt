@@ -238,6 +238,8 @@ private fun App(vm: GameViewModel) {
                     onJoinWifi = { vm.openJoin(TransportKind.WIFI) },
                     onJoinBt = { withBluetooth(discoverable = false) { vm.openJoin(TransportKind.BLUETOOTH); vm.startBtScan() } },
                     onOpenOnlineHub = { vm.openOnlineHub() },
+                    onHostOnline = { vm.startHosting(TransportKind.ONLINE) },
+                    onJoinOnline = { vm.openJoin(TransportKind.ONLINE) },
                 )
                 Screen.ONLINE_HUB -> com.ludu.game.ui.OnlineHubScreen(vm = vm)
                 Screen.LOBBY -> LobbyScreen(

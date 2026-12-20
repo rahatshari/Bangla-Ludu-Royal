@@ -332,7 +332,7 @@
     <string name="variation_master_desc">ঘরে ঢুকতে ১টি গুটি কাটতে হবে, জোড়া গুটি নিরাপদ ও ব্লক করে</string>
     <string name="choose_name_and_color">নাম ও রঙ বেছে নিন</string>
     <string name="tap_color_to_change_hint">রঙ বদলাতে গুটির আইকনে ট্যাপ করুন</string>
-    <string name="play_team_up_mode">টিম আপ মোড (২ বনাম ২)</string>
+    <string name="play_team_up_mode">জোড়া খেলা / টিম আপ (২ বনাম ২)</string>
     <string name="players_short_2p">২P</string>
     <string name="players_short_3p">৩P</string>
     <string name="players_short_4p">৪P</string>
@@ -397,4 +397,5 @@
     <string name="team_my_rules_short">⚙️ আমার নিয়ম</string>
     <string name="home_wins_pill">%1$s জয়</string>
     <string name="turn_skipped_timeout">%1$s সময়মতো চাল না দেওয়ায় চাল বাদ হয়েছে!</string>
+    <string name="team_ludu_online">অনলাইন (দূরের বন্ধু · ভয়েস চ্যাটসহ)</string>
 </resources>

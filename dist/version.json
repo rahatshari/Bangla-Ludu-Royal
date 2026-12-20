@@ -1,7 +1,7 @@
 {
-  "versionCode": 30000,
-  "versionName": "3.0.0",
+  "versionCode": 30100,
+  "versionName": "3.1.0",
   "apkUrl": "https://github.com/rahatshari/Bangla-Ludu-Royal/releases/latest/download/Bangla-Ludu-Royal.apk",
-  "notesBn": "v3.0.0 (মেজর আপডেট): নতুন 'বাংলা রয়্যাল আলপনা' প্রিমিয়াম UI, লুডু কিং-এর সম্পূর্ণ নিয়মাবলী (ক্লাসিক, কুইক, ৫ মিনিট রাশ ও স্কোর, অ্যারো, মাস্টার, ৩০ সেকেন্ড টার্ন টাইমার ও ৩-লাইফ রুল), ৩০ সেকেন্ডে রেসপন্স না করলে চাল বাদ হয়ে পরবর্তী প্লেয়ারের টার্ন, সম্পূর্ণ আলাদা এক্সক্লুসিভ টিম লুডু (২ বনাম ২), ভয়েস স্পিকিং রিং ও গুটি কাটার মাইক্রো-শেক ইফেক্ট!",
-  "notesEn": "v3.0.0 (Major Release): New Bangla Royal Alpona premium UI & golden Alpona backdrop, full Ludo King commercial rules (Classic, Quick, 5-Min Rush with live scoring, Arrow, Master, 30s turn timeout auto-skip, 3-Life hearts), strictly separate exclusive Team Ludo (2v2) card, live Voice Speaking Wave Rings, and capture micro-shake feedback."
+  "notesBn": "v3.1.0: অনলাইনসহ সব মোডে স্বাভাবিক জোড়া খেলা / টিম আপ (২ বনাম ২) ফিরিয়ে আনা হয়েছে, হোম স্ক্রিনের 'অনলাইন খেলুন' কার্ডেই লাইভ অনলাইন বন্ধুর সংখ্যা, অনলাইন পেজের বাম পাশে ক্লিকযোগ্য সাইড প্যানেল ট্যাব, এবং আপনার নিজস্ব নিয়মের টিম লুডু (২ বনাম ২) এখন অনলাইনেও ভয়েস চ্যাটসহ খেলা যাবে!",
+  "notesEn": "v3.1.0: Restored standard 2v2 Team Up across all modes including Online, added live online friends count badge directly on the Home Play Online card, added left-edge clickable Online Friends Side Panel tab inside Online Hub, and enabled Online multiplayer + Voice Chat for Custom Team Ludo (2v2)."
 }

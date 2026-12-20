@@ -746,8 +746,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     fun selectOfflineVariation(variation: OfflineVariation) {
         if (lobbyFlavor != LobbyFlavor.PASS_AND_PLAY && lobbyFlavor != LobbyFlavor.VS_COMPUTER) return
         offlineVariation = variation
-        offlineTeamUp = false
-        rules = RuleSet.forOfflineVariation(offlineVariation, teamUp = false, turnTimerSeconds = standardTurnTimerSeconds)
+        rules = RuleSet.forOfflineVariation(offlineVariation, teamUp = offlineTeamUp, turnTimerSeconds = standardTurnTimerSeconds)
         prefs.rules = rules
     }
 
@@ -848,9 +847,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     fun selectMultiplayerVariation(variation: OfflineVariation) {
         if (mode != Mode.HOST) return
         isTeamLuduSession = false
-        offlineTeamUp = false
         offlineVariation = variation
-        rules = RuleSet.forOfflineVariation(variation, teamUp = false, turnTimerSeconds = standardTurnTimerSeconds)
+        rules = RuleSet.forOfflineVariation(variation, teamUp = offlineTeamUp, turnTimerSeconds = standardTurnTimerSeconds)
         prefs.rules = rules
         broadcastLobby()
     }

@@ -397,4 +397,5 @@
     <string name="team_my_rules_short">⚙️ My Rules</string>
     <string name="home_wins_pill">%1$s Wins</string>
     <string name="turn_skipped_timeout">%1$s did not respond — turn skipped!</string>
+    <string name="team_ludu_online">Online (Distant Friends + Voice)</string>
 </resources>
