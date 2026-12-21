@@ -2370,7 +2370,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 connecting = false
                 seats = msg.seats
-                isTeamLuduSession = msg.rules.teamPlay && (msg.rules.customRules.isNotEmpty() || msg.rules.releaseValues != setOf(6))
+                isTeamLuduSession = msg.rules.teamPlay &&
+                    (msg.rules.partnerSharedControl || msg.rules.customRules.isNotEmpty() || msg.rules.releaseValues != setOf(6))
                 rules = msg.rules
                 if (screen != Screen.LOBBY && screen != Screen.RULES) screen = Screen.LOBBY
             }

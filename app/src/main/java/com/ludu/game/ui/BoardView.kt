@@ -592,6 +592,7 @@ fun LudoBoard(
     interactive: Boolean,
     onToken: (MoveChoice) -> Unit,
     viewQuarterTurns: Int = 0,
+    turnTimerFraction: () -> Float = { 0f },
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalBoardPalette.current
@@ -692,12 +693,19 @@ fun LudoBoard(
         }
     }.toMap()
 
-    // Read pulseState ONLY inside DrawScope so infinite pulse causes 0 Compose recompositions!
-    val pulseState = rememberInfiniteTransition(label = "pulse").animateFloat(
-        initialValue = 0.35f,
+    // Read pulseState & sparkleAngle ONLY inside DrawScope so infinite animations cause 0 Compose recompositions!
+    val pulseTransition = rememberInfiniteTransition(label = "pulse")
+    val pulseState = pulseTransition.animateFloat(
+        initialValue = 0.25f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(560, easing = LinearEasing), RepeatMode.Reverse),
+        animationSpec = infiniteRepeatable(tween(520, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "pulseVal",
+    )
+    val sparkleAngleState = pulseTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(2200, easing = LinearEasing), RepeatMode.Restart),
+        label = "sparkleAngle",
     )
 
     val showMovable = interactive && state.phase == Phase.MOVE && !isAnimatingMove
@@ -870,6 +878,8 @@ fun LudoBoard(
                                 else -> 1
                             }
                         }
+                        val timerFrac = turnTimerFraction().coerceIn(0f, 1f)
+                        val sparkleDeg = sparkleAngleState.value
                         for (td in ordered) {
                             val isMovable = td.key in movable
                             val isPartnerMovable = isMovable && rules.teamPlay && td.key.player != state.current
@@ -880,6 +890,8 @@ fun LudoBoard(
                                 highlight = if (isMovable) pulse else null,
                                 partnerLinkAccent = if (isPartnerMovable) activeTurnColor else null,
                                 extraScale = td.scale,
+                                timerFraction = if (isMovable) timerFrac else 0f,
+                                sparkleAngle = if (isMovable) sparkleDeg else 0f,
                             )
                         }
 
@@ -1036,11 +1048,14 @@ private fun DrawScope.drawModernPawn(
     highlight: Float?,
     partnerLinkAccent: PlayerColor? = null,
     extraScale: Float = 1f,
+    timerFraction: Float = 0f,
+    sparkleAngle: Float = 0f,
 ) {
-    val hoverLift = if (highlight != null) -cell * 0.055f * highlight else 0f
+    val hoverLift = if (highlight != null) -cell * (0.04f + 0.095f * highlight) else 0f
     val basePos = Offset(td.pos.x * cell, td.pos.y * cell + cell * 0.18f)
     val tipPos = Offset(td.pos.x * cell, td.pos.y * cell + cell * 0.18f + hoverLift)
-    val r = td.radius * cell * extraScale
+    val highlightScale = if (highlight != null) 1f + 0.085f * highlight else 1f
+    val r = td.radius * cell * extraScale * highlightScale
     val headCenter = Offset(tipPos.x, tipPos.y - r * 1.05f)
     val headR = r * 0.85f
 
@@ -1050,17 +1065,63 @@ private fun DrawScope.drawModernPawn(
         drawCircle(LudoColors.Gold, r * 1.16f, basePos, style = Stroke(cell * 0.055f))
     }
 
-    // 2. Pulsing turn-selectable target ring on board square
+    // 2. Vivid glowing halo & pulsing target rings for movable tokens
     if (highlight != null) {
-        val ringRadius = r * (1.18f + highlight * 0.32f)
-        val haloColor = partnerLinkAccent?.uiLight ?: LudoColors.Gold
-        drawCircle(haloColor.copy(alpha = highlight * 0.42f), ringRadius, basePos)
-        drawCircle(Color.White.copy(alpha = 0.96f), r * 1.12f, basePos, style = Stroke(cell * 0.07f))
+        val haloRadius = r * (1.42f + highlight * 0.42f)
+        val haloColor = partnerLinkAccent?.uiLight ?: Color(0xFFFEF08A)
         drawCircle(
-            color = (partnerLinkAccent?.ui ?: td.color.uiDark).copy(alpha = highlight),
-            radius = ringRadius,
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    haloColor.copy(alpha = 0.68f * highlight),
+                    (partnerLinkAccent?.ui ?: LudoColors.Gold).copy(alpha = 0.36f * highlight),
+                    Color.Transparent,
+                ),
+                center = basePos,
+                radius = haloRadius,
+            ),
+            radius = haloRadius,
+            center = basePos,
+        )
+        // Bright crisp inner beacon ring
+        drawCircle(
+            color = Color.White.copy(alpha = 0.72f + 0.28f * highlight),
+            radius = r * (1.12f + highlight * 0.10f),
+            center = basePos,
+            style = Stroke(cell * 0.075f),
+        )
+        // Expanding outer golden shimmer ring
+        drawCircle(
+            color = (partnerLinkAccent?.ui ?: Color(0xFFFDE047)).copy(alpha = 0.45f + 0.50f * highlight),
+            radius = r * (1.28f + highlight * 0.28f),
             center = basePos,
             style = Stroke(cell * 0.055f),
+        )
+    }
+
+    // 2b. Clockwise 30s turn countdown arc sweeping around movable token
+    if (timerFraction > 0.005f) {
+        val arcR = r * 1.48f
+        val arcTopLeft = Offset(basePos.x - arcR, basePos.y - arcR)
+        val arcSize = Size(arcR * 2f, arcR * 2f)
+        val timerColor = when {
+            timerFraction > 0.50f -> Color(0xFF4ADE80) // Emerald Green
+            timerFraction > 0.25f -> Color(0xFFFACC15) // Bright Gold/Amber
+            else -> Color(0xFFEF4444)                  // Urgent Crimson Red
+        }
+        drawCircle(
+            color = Color(0xFF06181F).copy(alpha = 0.42f),
+            radius = arcR,
+            center = basePos,
+            style = Stroke(width = cell * 0.105f),
+        )
+        drawArc(
+            color = timerColor,
+            startAngle = -90f,
+            sweepAngle = 360f * timerFraction.coerceIn(0f, 1f),
+            useCenter = false,
+            topLeft = arcTopLeft,
+            size = arcSize,
+            style = Stroke(width = cell * 0.095f, cap = StrokeCap.Round),
         )
     }
 
@@ -1114,19 +1175,23 @@ private fun DrawScope.drawModernPawn(
     )
     pinPath.close()
 
-    // Pin shell gradient (bright white-left to cool silver-right for 3D cylindrical volume)
+    // Pin shell gradient (warmer bright gold-white sheen when movable)
     drawPath(
         path = pinPath,
         brush = Brush.horizontalGradient(
-            colors = listOf(Color(0xFFFFFFFF), Color(0xFFF1F5F9), Color(0xFFCBD5E1)),
+            colors = if (highlight != null) {
+                listOf(Color(0xFFFFFFFF), Color(0xFFFEF9C3), Color(0xFFFDE68A))
+            } else {
+                listOf(Color(0xFFFFFFFF), Color(0xFFF1F5F9), Color(0xFFCBD5E1))
+            },
             startX = headCenter.x - headR,
             endX = headCenter.x + headR,
         ),
     )
     drawPath(
         path = pinPath,
-        color = Color(0xFF334155),
-        style = Stroke(width = cell * 0.042f),
+        color = if (highlight != null) Color(0xFFF59E0B) else Color(0xFF334155),
+        style = Stroke(width = if (highlight != null) cell * 0.062f else cell * 0.042f),
     )
 
     // 5. Inner Glossy Colored 3D Gem Sphere inside Pin Head
@@ -1141,12 +1206,43 @@ private fun DrawScope.drawModernPawn(
         center = headCenter,
     )
     drawCircle(td.color.uiDark.copy(alpha = 0.75f), gemR, headCenter, style = Stroke(cell * 0.025f))
-    // Specular white highlight dot on gem
+    // Specular white highlight dot on gem (extra bright shimmer when movable)
     drawCircle(
-        color = Color.White.copy(alpha = 0.78f),
-        radius = gemR * 0.27f,
+        color = Color.White.copy(alpha = if (highlight != null) 0.72f + 0.28f * highlight else 0.78f),
+        radius = gemR * (if (highlight != null) 0.34f else 0.27f),
         center = headCenter - Offset(gemR * 0.28f, gemR * 0.30f),
     )
+
+    // 6. Twinkling golden star glints around the head so movable tokens visibly sparkle ("জলজল করে")
+    if (highlight != null) {
+        val orbitR = headR * 1.24f
+        val starArm = cell * (0.11f + 0.08f * highlight)
+        for (i in 0 until 3) {
+            val rad = Math.toRadians((sparkleAngle + i * 120f).toDouble())
+            val sx = headCenter.x + (cos(rad) * orbitR).toFloat()
+            val sy = headCenter.y + (sin(rad) * orbitR).toFloat()
+            val starAlpha = (0.50f + 0.50f * highlight).coerceIn(0f, 1f)
+            drawLine(
+                color = Color(0xFFFFFBEB).copy(alpha = starAlpha),
+                start = Offset(sx - starArm, sy),
+                end = Offset(sx + starArm, sy),
+                strokeWidth = cell * 0.042f,
+                cap = StrokeCap.Round,
+            )
+            drawLine(
+                color = Color(0xFFFFFBEB).copy(alpha = starAlpha),
+                start = Offset(sx, sy - starArm),
+                end = Offset(sx, sy + starArm),
+                strokeWidth = cell * 0.042f,
+                cap = StrokeCap.Round,
+            )
+            drawCircle(
+                color = Color(0xFFFDE047).copy(alpha = starAlpha),
+                radius = cell * 0.045f,
+                center = Offset(sx, sy),
+            )
+        }
+    }
 }
 
 // =================================================================== 3D Glossy Beveled Dice (Reference 2 Style)

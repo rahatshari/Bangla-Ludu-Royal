@@ -167,7 +167,9 @@ data class RuleSet(
                     doubleIsSafe = true,
                 )
             }
-            return if (teamUp) base.copy(teamPlay = true, partnerSharedControl = true) else base
+            // Standard commercial 2v2 (Ludo King / Ludo Club): own 4 tokens first, then help partner!
+            // Custom regional partner rules live exclusively inside the separate Team Ludo (2v2) mode.
+            return if (teamUp) base.copy(teamPlay = true, partnerSharedControl = false) else base
         }
     }
 }

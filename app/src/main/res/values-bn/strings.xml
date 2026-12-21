@@ -398,4 +398,7 @@
     <string name="home_wins_pill">%1$s জয়</string>
     <string name="turn_skipped_timeout">%1$s সময়মতো চাল না দেওয়ায় চাল বাদ হয়েছে!</string>
     <string name="team_ludu_online">অনলাইন (দূরের বন্ধু · ভয়েস চ্যাটসহ)</string>
+    <string name="mode_card_wifi_bt">ওয়াইফাই ও ব্লুটুথ</string>
+    <string name="mp_hub_nearby_title">ওয়াইফাই ও ব্লুটুথ (কাছাকাছি)</string>
+    <string name="online_code_btn_short">🔑 কোড দিয়ে যোগ দিন</string>
 </resources>

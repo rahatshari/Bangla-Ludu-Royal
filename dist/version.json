@@ -1,7 +1,7 @@
 {
-  "versionCode": 30100,
-  "versionName": "3.1.0",
+  "versionCode": 30101,
+  "versionName": "3.1.1",
   "apkUrl": "https://github.com/rahatshari/Bangla-Ludu-Royal/releases/latest/download/Bangla-Ludu-Royal.apk",
-  "notesBn": "v3.1.0: অনলাইনসহ সব মোডে স্বাভাবিক জোড়া খেলা / টিম আপ (২ বনাম ২) ফিরিয়ে আনা হয়েছে, হোম স্ক্রিনের 'অনলাইন খেলুন' কার্ডেই লাইভ অনলাইন বন্ধুর সংখ্যা, অনলাইন পেজের বাম পাশে ক্লিকযোগ্য সাইড প্যানেল ট্যাব, এবং আপনার নিজস্ব নিয়মের টিম লুডু (২ বনাম ২) এখন অনলাইনেও ভয়েস চ্যাটসহ খেলা যাবে!",
-  "notesEn": "v3.1.0: Restored standard 2v2 Team Up across all modes including Online, added live online friends count badge directly on the Home Play Online card, added left-edge clickable Online Friends Side Panel tab inside Online Hub, and enabled Online multiplayer + Voice Chat for Custom Team Ludo (2v2)."
+  "notesBn": "v3.1.1: সব স্বাভাবিক মোডে স্ট্যান্ডার্ড ২ বনাম ২ নিয়ম, কমপ্যাক্ট হোম স্ক্রিন (ওয়াইফাই ও ব্লুটুথ একসাথে + পাশে নিজস্ব টিম লুডু ২ বনাম ২), আপগ্রেডেড অনলাইন হাব (পাশাপাশি রুম তৈরি ও কোড বাটন) ও লবিতে গোল অনলাইন বন্ধু বাটন, প্লেয়ার পড থেকে লাভ আইকন বাদ, ৩০ সেকেন্ডের ঘড়ির কাঁটার মতো কাউন্টডাউন রিং এবং চালযোগ্য গুটির জলজলে হাইলাইট!",
+  "notesEn": "v3.1.1: Standard commercial 2v2 rule across all normal modes, compact single-screen Home (combined Wi-Fi & Bluetooth + side-by-side Custom Team Ludo 2v2), redesigned Online Hub with compact Create Room + Join Code row & Online Lobby circular Friends button, removed heart icons from player pods, clockwise 30s radial countdown ring around active avatar & movable tokens, and vivid sparkling highlights on movable tokens."
 }

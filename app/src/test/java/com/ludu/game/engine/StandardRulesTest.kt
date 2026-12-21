@@ -48,7 +48,7 @@ class StandardRulesTest {
 
         val teamBlitz = RuleSet.forOfflineVariation(OfflineVariation.BLITZ, teamUp = true)
         assertTrue(teamBlitz.teamPlay)
-        assertTrue(teamBlitz.partnerSharedControl)
+        assertFalse(teamBlitz.partnerSharedControl)
         assertTrue(teamBlitz.quickMode)
     }
 

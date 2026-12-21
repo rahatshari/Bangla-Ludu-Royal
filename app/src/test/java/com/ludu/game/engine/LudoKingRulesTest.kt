@@ -112,4 +112,34 @@ class LudoKingRulesTest {
         assertEquals(Phase.ROLL, skippedFromMove.phase)
         assertTrue(skippedFromMove.movable.isEmpty())
     }
+
+    @Test
+    fun standardTeamUpAllowsPartnerMoveOnlyAfterOwnFourFinished() {
+        val standard2v2 = RuleSet.forOfflineVariation(OfflineVariation.CLASSIC, teamUp = true)
+        assertTrue(standard2v2.teamPlay)
+        assertFalse(standard2v2.partnerSharedControl)
+
+        val engine = GameEngine(standard2v2)
+        val midMatch = engine.newGame(
+            listOf(PlayerColor.RED, PlayerColor.GREEN, PlayerColor.YELLOW, PlayerColor.BLUE),
+            listOf("R", "G", "Y", "B"),
+        ).copy(
+            players = listOf(
+                PlayerState(PlayerColor.RED, "R", listOf(5, Board.YARD, Board.YARD, Board.YARD)),
+                PlayerState(PlayerColor.GREEN, "G", List(4) { Board.YARD }),
+                PlayerState(PlayerColor.YELLOW, "Y", listOf(10, Board.YARD, Board.YARD, Board.YARD)),
+                PlayerState(PlayerColor.BLUE, "B", List(4) { Board.YARD }),
+            ),
+        )
+        // Before RED finishes all 4 own tokens, RED can ONLY control RED (index 0), NOT partner YELLOW (index 2)
+        assertEquals(listOf(0), engine.controllableOwners(midMatch, roller = 0))
+
+        // Once all 4 of RED's own tokens are Home (Board.FINISH), RED controls partner YELLOW (index 2)!
+        val redFinished = midMatch.copy(
+            players = midMatch.players.toMutableList().also {
+                it[0] = it[0].copy(tokens = List(4) { Board.FINISH })
+            },
+        )
+        assertEquals(listOf(2), engine.controllableOwners(redFinished, roller = 0))
+    }
 }
