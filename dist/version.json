@@ -1,7 +1,7 @@
 {
-  "versionCode": 30102,
-  "versionName": "3.1.2",
+  "versionCode": 30103,
+  "versionName": "3.1.3",
   "apkUrl": "https://github.com/rahatshari/Bangla-Ludu-Royal/releases/latest/download/Bangla-Ludu-Royal.apk",
-  "notesBn": "v3.1.2: ৩০ সেকেন্ডের শেষ ৭ সেকেন্ডে সতর্কতা টিক-টক সাউন্ড ও টাইম-আপ চিম, অনলাইন/ওয়াইফাই/ব্লুটুথ লবিতে আলাদা টিম লুডু (২ বনাম ২) ট্যাব, অকার্যকর ছয়ে বাড়তি দান বন্ধ, প্লেয়ারের নামের উপরে/নিচে বড় অ্যানিমেটেড ইমোজি ও অনলাইন টেক্সট চ্যাট, এবং কাস্টম টিম লুডুতে ৪টি নতুন আঞ্চলিক নিয়ম (আগে সম্পূর্ণ দান জমা, শেষ গুটি কাটার শর্ত, দ্বিতীয় স্টার নিরাপদ নয়, দলের জোড়া গুটি নিরাপদ)!",
-  "notesEn": "v3.1.2: Added final 7s escalating countdown warning sound + timeout chime, direct Team Ludo 2v2 entry & Standard vs Custom Team Ludo 2v2 tab switcher inside Online/Wi-Fi/Bluetooth lobbies, disabled extra roll on unusable 6 across all modes, animated floating emojis above/below player names + Online custom text chat, and 4 new custom Bangla Team Ludo 2v2 rules (stacked dice queue, last-token capture bonus condition, unsafe secondary stars, and same-team pair protection)."
+  "notesBn": "v3.1.3: কাস্টম টিম লুডু (২ বনাম ২) মোডে 'জমা দান' বারটি বোর্ডের বাইরে নিচের ফাঁকা জায়গায় সরানো হয়েছে যাতে কোনো গুটি ঢাকা না পড়ে, এবং ৬-এর পর অন্য সংখ্যা পড়লে ৩ডি ছক্কায় সংখ্যার অমিল সম্পূর্ণ ঠিক করা হয়েছে।",
+  "notesEn": "v3.1.3: Moved the Custom Team Ludo (2v2) Stacked Dice Queue bar cleanly outside the board below the bottom player pods so no tokens are covered, and fixed the 3D dice face mismatch when rolling a non-6 after a 6."
 }

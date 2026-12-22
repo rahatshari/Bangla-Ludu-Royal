@@ -3696,9 +3696,9 @@ fun GameScreen(
     LaunchedEffect(state.rollId) {
         if (state.rollId != lastProcessedGlobalRollId && state.rollId > 0) {
             lastProcessedGlobalRollId = state.rollId
-            val rolledVal = if (state.dice in 1..6) state.dice else state.lastEvent.dice
+            val rolledVal = if (state.lastEvent.dice in 1..6) state.lastEvent.dice else state.dice
             if (rolledVal in 1..6) {
-                val rollerIdx = if (state.phase == Phase.MOVE) state.current else state.lastEvent.player
+                val rollerIdx = if (state.lastEvent.player in state.players.indices) state.lastEvent.player else state.current
                 when (state.players.getOrNull(rollerIdx)?.color) {
                     PlayerColor.RED -> {
                         lastDiceRed.intValue = rolledVal
@@ -3791,19 +3791,6 @@ fun GameScreen(
                                 .padding(top = 8.dp, start = 10.dp, end = 10.dp),
                         )
                     }
-                    if (vm.rules.stackedDiceRoll && state.pendingDice.isNotEmpty() && state.phase != Phase.OVER) {
-                        StackedDiceQueueBanner(
-                            pendingDice = state.pendingDice,
-                            activeDieIndex = state.activeDieIndex,
-                            isMovePhase = state.phase == Phase.MOVE,
-                            interactive = vm.isMyTurn,
-                            bengaliDigits = bengaliDigits,
-                            onSelectDie = vm::onSelectPendingDie,
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(bottom = 8.dp),
-                        )
-                    }
                 }
                 Column(
                     Modifier
@@ -3811,6 +3798,7 @@ fun GameScreen(
                         .widthIn(max = 460.dp)
                         .fillMaxHeight(),
                     verticalArrangement = Arrangement.SpaceEvenly,
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     GameTopCrestBar3D(
                         state = state,
@@ -3824,6 +3812,25 @@ fun GameScreen(
                     )
                     if (vm.mode != Mode.LOCAL && vm.transportKind == TransportKind.ONLINE) {
                         VoiceChatBar3D(vm = vm, onRequestJoin = onRequestVoiceJoin, compact = true)
+                    }
+                    if (vm.rules.stackedDiceRoll) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(42.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (state.pendingDice.isNotEmpty() && state.phase != Phase.OVER) {
+                                StackedDiceQueueBanner(
+                                    pendingDice = state.pendingDice,
+                                    activeDieIndex = state.activeDieIndex,
+                                    isMovePhase = state.phase == Phase.MOVE,
+                                    interactive = vm.isMyTurn,
+                                    bengaliDigits = bengaliDigits,
+                                    onSelectDie = vm::onSelectPendingDie,
+                                )
+                            }
+                        }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CourtDicePod3D(
@@ -3880,7 +3887,8 @@ fun GameScreen(
                 }
             }
         } else {
-            val reservedVertical = if (isCompact) 172.dp else 198.dp
+            val baseReserved = if (isCompact) 172.dp else 198.dp
+            val reservedVertical = baseReserved + if (vm.rules.stackedDiceRoll) 46.dp else 0.dp
             val boardSide = minOf(
                 maxWidth - 2.dp,
                 (maxHeight - reservedVertical).coerceAtLeast(200.dp),
@@ -3966,19 +3974,6 @@ fun GameScreen(
                                     .padding(top = 8.dp, start = 10.dp, end = 10.dp),
                             )
                         }
-                        if (vm.rules.stackedDiceRoll && state.pendingDice.isNotEmpty() && state.phase != Phase.OVER) {
-                            StackedDiceQueueBanner(
-                                pendingDice = state.pendingDice,
-                                activeDieIndex = state.activeDieIndex,
-                                isMovePhase = state.phase == Phase.MOVE,
-                                interactive = vm.isMyTurn,
-                                bengaliDigits = bengaliDigits,
-                                onSelectDie = vm::onSelectPendingDie,
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .padding(bottom = 8.dp),
-                            )
-                        }
                     }
 
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -4009,7 +4004,27 @@ fun GameScreen(
                     }
                 }
 
-                Spacer(Modifier.height(2.dp))
+                if (vm.rules.stackedDiceRoll) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(46.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (state.pendingDice.isNotEmpty() && state.phase != Phase.OVER) {
+                            StackedDiceQueueBanner(
+                                pendingDice = state.pendingDice,
+                                activeDieIndex = state.activeDieIndex,
+                                isMovePhase = state.phase == Phase.MOVE,
+                                interactive = vm.isMyTurn,
+                                bengaliDigits = bengaliDigits,
+                                onSelectDie = vm::onSelectPendingDie,
+                            )
+                        }
+                    }
+                } else {
+                    Spacer(Modifier.height(2.dp))
+                }
             }
         }
     }
