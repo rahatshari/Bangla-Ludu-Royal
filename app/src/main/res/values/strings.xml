@@ -156,6 +156,12 @@
     <string name="chat_oh_no">Oh no, got cut! 😱</string>
     <string name="chat_gg">What a match! 😎</string>
     <string name="chat_thanks">Thanks partner! 🙏</string>
+    <string name="chat_type_placeholder">Type a message…</string>
+    <string name="chat_send">Send</string>
+    <string name="rule_stacked_dice">Roll all 6s first, then move queued dice together</string>
+    <string name="rule_last_token_capture_bonus">Last token cannot capture if bonus roll cannot be used</string>
+    <string name="stacked_dice_queue_label">Dice Queue:</string>
+    <string name="stacked_dice_roll_again">Roll again!</string>
 
     <!-- Game Over -->
     <string name="game_over">Match Complete!</string>

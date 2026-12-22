@@ -1138,6 +1138,21 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         if (mode == Mode.CLIENT) sendToHost(Msg.Move(choice)) else applyMove(choice, byHuman = true)
     }
 
+    fun onSelectPendingDie(index: Int) {
+        val g = game ?: return
+        if (!isMyTurn || g.phase != Phase.MOVE || index !in g.pendingDice.indices) return
+        if (mode == Mode.CLIENT) sendToHost(Msg.SelectDie(index)) else applySelectPendingDie(index)
+    }
+
+    private fun applySelectPendingDie(index: Int) {
+        val g = game ?: return
+        if (g.phase != Phase.MOVE || index !in g.pendingDice.indices) return
+        val updated = engine.selectPendingDie(g, index)
+        if (updated !== g) {
+            setState(updated)
+        }
+    }
+
     fun undoLastMove() {
         val restored = undoController.popUndo(mode, game) ?: return
         autoJob?.cancel()
@@ -1186,8 +1201,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         chatBubbles[msg.senderColor] = bubble
         sfx.playChatPop()
         chatExpiryJobs[msg.senderColor]?.cancel()
+        val displayMs = if (msg.text.isNotBlank()) 4500L else 3200L
         chatExpiryJobs[msg.senderColor] = viewModelScope.launch {
-            delay(3200L)
+            delay(displayMs)
             if (chatBubbles[msg.senderColor]?.id == bubble.id) {
                 chatBubbles.remove(msg.senderColor)
             }
@@ -1404,7 +1420,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * Event-driven sleep schedule without 100ms UI state polling:
-     * sleeps directly until the final 4 whole-second audio ticks, then triggers timeout once.
+     * sleeps directly until the final 7 whole-second audio warning ticks, then plays timeout chime & triggers timeout once.
      */
     private fun scheduleTimerCompletion(trackedVersion: Int, remainingMs: Long) {
         timerJob?.cancel()
@@ -1414,24 +1430,28 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         }
         timerJob = viewModelScope.launch {
             var rem = remainingMs
-            // Sleep smoothly until the 4-second warning window (zero Main Thread wakeups before 4s!)
-            if (rem > 4000L) {
-                val preWarningWait = rem - 4000L
+            val warningWindowMs = 7000L
+            // Sleep smoothly until the 7-second warning window (zero Main Thread wakeups before 7s!)
+            if (rem > warningWindowMs) {
+                val preWarningWait = rem - warningWindowMs
                 delay(preWarningWait)
-                rem = 4000L
+                rem = warningWindowMs
             }
-            // Final 4 integer-second audio warning ticks (max 4 wakeups total, zero state mutations!)
-            for (sec in 4 downTo 1) {
+            // Final 7 integer-second escalating audio warning ticks (zero UI state mutations!)
+            for (sec in 7 downTo 1) {
                 val thresholdMs = (sec - 1) * 1000L
                 if (rem > thresholdMs) {
                     if (game?.version != trackedVersion) return@launch
-                    if (isMyTurn) sfx.playTimerTick()
+                    if (isMyTurn) sfx.playTimerTick(secondsLeft = sec)
                     val stepWait = rem - thresholdMs
                     delay(stepWait)
                     rem = thresholdMs
                 }
             }
             if (rem > 0L) delay(rem)
+            if (game?.version == trackedVersion && isMyTurn) {
+                sfx.playTimerExpired()
+            }
             triggerTimeoutAction(trackedVersion)
         }
     }
@@ -1837,6 +1857,14 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 if (g.phase == Phase.MOVE && gameSeats.getOrNull(g.current)?.ownedBy(cid) == true && msg.choice in g.movable) {
                     applyMove(msg.choice)
+                }
+            }
+            is Msg.SelectDie -> {
+                val cid = link.clientId
+                if (cid.isEmpty()) { link.close("unauthenticated"); return }
+                val g = game ?: return
+                if (g.phase == Phase.MOVE && gameSeats.getOrNull(g.current)?.ownedBy(cid) == true && msg.index in g.pendingDice.indices) {
+                    applySelectPendingDie(msg.index)
                 }
             }
             is Msg.Chat -> {
@@ -2371,7 +2399,14 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 connecting = false
                 seats = msg.seats
                 isTeamLuduSession = msg.rules.teamPlay &&
-                    (msg.rules.partnerSharedControl || msg.rules.customRules.isNotEmpty() || msg.rules.releaseValues != setOf(6))
+                    (
+                        msg.rules.partnerSharedControl ||
+                            msg.rules.stackedDiceRoll ||
+                            msg.rules.lastTokenCaptureNeedsBonus ||
+                            !msg.rules.starSquaresSafe ||
+                            msg.rules.customRules.isNotEmpty() ||
+                            msg.rules.releaseValues != setOf(6)
+                        )
                 rules = msg.rules
                 if (screen != Screen.LOBBY && screen != Screen.RULES) screen = Screen.LOBBY
             }

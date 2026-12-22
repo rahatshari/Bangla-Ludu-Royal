@@ -748,6 +748,7 @@ fun LudoBoard(
                             palette = palette,
                             activeTurnColor = state.currentPlayer.color,
                             teamPlay = rules.teamPlay,
+                            starSquaresSafe = rules.starSquaresSafe,
                         )
                     }
                 },
@@ -931,6 +932,7 @@ private fun DrawScope.drawCachedBoard(
     palette: BoardPalette,
     activeTurnColor: PlayerColor,
     teamPlay: Boolean,
+    starSquaresSafe: Boolean = true,
 ) {
     val cell = cached.cell
     drawRect(palette.boardSurface)
@@ -988,8 +990,10 @@ private fun DrawScope.drawCachedBoard(
         drawRect(palette.boardLine, tc.topLeft, cached.cellSize, style = cached.gridStroke)
         if (tc.starPath != null) {
             if (tc.isSafeStar) {
-                drawPath(tc.starPath, palette.starColor.copy(alpha = 0.18f))
-                drawPath(tc.starPath, palette.starColor, style = Stroke(cell * 0.055f))
+                if (starSquaresSafe) {
+                    drawPath(tc.starPath, palette.starColor.copy(alpha = 0.18f))
+                    drawPath(tc.starPath, palette.starColor, style = Stroke(cell * 0.055f))
+                }
             } else if (tc.isStartStar) {
                 drawPath(tc.starPath, Color.White.copy(alpha = 0.92f))
             }

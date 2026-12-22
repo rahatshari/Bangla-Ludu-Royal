@@ -113,6 +113,10 @@ data class GameState(
     val diceHistory: List<Int> = emptyList(),
     /** Total turns/actions elapsed in the match. */
     val turnCount: Int = 0,
+    /** Queued dice values for stacked-roll mode (e.g. [6, 2] rolled before moving). */
+    val pendingDice: List<Int> = emptyList(),
+    /** Index inside [pendingDice] currently selected to move. */
+    val activeDieIndex: Int = 0,
 ) {
     val currentPlayer: PlayerState get() = players[current]
 }

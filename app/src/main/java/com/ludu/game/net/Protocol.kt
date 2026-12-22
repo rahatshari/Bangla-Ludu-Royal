@@ -74,6 +74,9 @@ sealed interface Msg {
     @Serializable @SerialName("move")
     data class Move(val choice: MoveChoice) : Msg
 
+    @Serializable @SerialName("select_die")
+    data class SelectDie(val index: Int) : Msg
+
     // client <-> host (live emoji & quick-chat reaction)
     @Serializable @SerialName("chat")
     data class Chat(
@@ -194,6 +197,7 @@ object ProtocolValidator {
         is Msg.Hello,
         is Msg.Roll,
         is Msg.Move,
+        is Msg.SelectDie,
         is Msg.Chat,
         is Msg.Ping,
         is Msg.Pong,

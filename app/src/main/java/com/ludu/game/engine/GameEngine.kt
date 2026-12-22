@@ -172,19 +172,95 @@ class GameEngine(
         )
 
         if (dice == 6 && rules.maxConsecutiveSixes > 0 && sixes >= rules.maxConsecutiveSixes) {
-            return nextTurn(rolled, extraTurn = false, event = GameEvent(EventType.THREE_SIXES, state.current, dice = dice))
+            return nextTurn(
+                rolled.copy(pendingDice = emptyList(), activeDieIndex = 0),
+                extraTurn = false,
+                event = GameEvent(EventType.THREE_SIXES, state.current, dice = dice),
+            )
         }
 
         val afterHooks = hooks.fold(rolled) { s, h -> h.afterRoll(this, s) }
+        if (rules.stackedDiceRoll) {
+            val newQueue = state.pendingDice + dice
+            val rollsAgain = dice == 6 && rules.sixGivesExtraTurn
+            if (rollsAgain) {
+                return afterHooks.copy(
+                    phase = Phase.ROLL,
+                    pendingDice = newQueue,
+                    activeDieIndex = 0,
+                    movable = emptyList(),
+                )
+            }
+            return enterMoveWithQueue(afterHooks, newQueue, fallbackEvent = GameEvent(EventType.NO_MOVE, state.current, dice = dice))
+        }
+
         val moves = legalMoves(afterHooks)
         return if (moves.isEmpty()) {
-            val defaultExtra = dice == 6 && rules.sixGivesExtraTurn
-            val extra = hooks.firstNotNullOfOrNull { it.extraTurn(this, afterHooks, state.current, dice, captured = false, reachedHome = false) }
-                ?: defaultExtra
-            nextTurn(afterHooks, extraTurn = extra, event = GameEvent(EventType.NO_MOVE, state.current, dice = dice))
+            // No legal move available (e.g., last token needs < 6 to reach Home): rolling a 6 does NOT grant an extra turn.
+            nextTurn(afterHooks, extraTurn = false, event = GameEvent(EventType.NO_MOVE, state.current, dice = dice))
         } else {
             afterHooks.copy(phase = Phase.MOVE, movable = moves)
         }
+    }
+
+    /** Switches which queued die in [GameState.pendingDice] will be played next (stackedDiceRoll mode). */
+    fun selectPendingDie(state: GameState, index: Int): GameState {
+        if (state.phase != Phase.MOVE || index !in state.pendingDice.indices) return state
+        if (index == state.activeDieIndex && state.dice == state.pendingDice[index]) return state
+        val chosenDie = state.pendingDice[index]
+        val probe = state.copy(dice = chosenDie, activeDieIndex = index)
+        val moves = legalMoves(probe)
+        if (moves.isEmpty()) return state
+        return probe.copy(movable = moves, version = state.version + 1)
+    }
+
+    private fun enterMoveWithQueue(
+        state: GameState,
+        queue: List<Int>,
+        fallbackEvent: GameEvent,
+    ): GameState {
+        for (idx in queue.indices) {
+            val die = queue[idx]
+            val probe = state.copy(dice = die, pendingDice = queue, activeDieIndex = idx)
+            val moves = legalMoves(probe)
+            if (moves.isNotEmpty()) {
+                return probe.copy(phase = Phase.MOVE, movable = moves)
+            }
+        }
+        return nextTurn(
+            state.copy(pendingDice = emptyList(), activeDieIndex = 0),
+            extraTurn = false,
+            event = fallbackEvent,
+        )
+    }
+
+    /**
+     * Checks whether the last remaining token of the controllable side can legally capture an opponent
+     * under [RuleSet.lastTokenCaptureNeedsBonus]:
+     * if only 1 unfinished token remains (zero in yard, zero other tokens on track), the token cannot capture
+     * if remaining queued dice + capture bonus roll cannot all be used.
+     */
+    private fun canLastTokenCapture(
+        stateBeforeMove: GameState,
+        roller: Int,
+        to: Int,
+        remainingDice: List<Int>,
+    ): Boolean {
+        if (!rules.lastTokenCaptureNeedsBonus) return true
+        val owners = controllableOwners(stateBeforeMove, roller)
+        val totalUnfinished = owners.sumOf { o -> stateBeforeMove.players[o].tokens.count { it != Board.FINISH } }
+        if (totalUnfinished > 1) return true
+        // Only 1 unfinished token left on this side (none in yard to release on bonus roll).
+        // Simulate remaining queued dice on this single token:
+        var pos = to
+        for (d in remainingDice) {
+            val nextPos = pos + d
+            if (nextPos > Board.FINISH) return false
+            pos = nextPos
+        }
+        // After spending remaining dice, the token must still be able to use a full capture bonus roll (1..6).
+        // If pos >= Board.FINISH or pos > Board.FINISH - 6 (i.e. inside home column 51..55), a bonus roll cannot be guaranteed usable.
+        return pos <= Board.FINISH - 6
     }
 
     /** Convenience overload for moving one of the current player's own tokens. */
@@ -201,6 +277,13 @@ class GameEngine(
         val ownerState = state.players[owner]
         val from = ownerState.tokens[token]
 
+        val remainingDice = if (rules.stackedDiceRoll && state.pendingDice.isNotEmpty()) {
+            val removeIdx = state.activeDieIndex.coerceIn(0, state.pendingDice.lastIndex)
+            state.pendingDice.filterIndexed { i, _ -> i != removeIdx }
+        } else {
+            emptyList()
+        }
+
         var players = state.players.toMutableList()
         players[owner] = ownerState.copy(tokens = ownerState.tokens.toMutableList().also { it[token] = to })
 
@@ -208,7 +291,8 @@ class GameEngine(
         var victim = -1
         val capturedList = mutableListOf<MoveChoice>()
         val abs = Board.absolute(ownerState.color, to)
-        if (abs != null && !isSafe(abs)) {
+        val allowCaptureHere = canLastTokenCapture(state, roller, to, remainingDice)
+        if (abs != null && !isSafe(abs) && allowCaptureHere) {
             val tempState = state.copy(players = players)
             for (q in players.indices) {
                 // Teammates never cut each other.
@@ -272,6 +356,35 @@ class GameEngine(
         } else if (isPlayerFinished(players[owner]) && owner !in ranking) {
             ranking = ranking + owner
             after = after.copy(ranking = ranking, lastEvent = after.lastEvent.copy(type = EventType.PLAYER_FINISHED))
+        }
+
+        if (rules.stackedDiceRoll) {
+            // Check if match is already over before continuing stacked dice queue
+            val unfinished = after.players.indices.filter { it !in after.ranking }
+            val gameDone = if (rules.teamPlay) {
+                val totalTeams = after.players.map { it.color.teamId }.distinct().size
+                val remainingTeams = unfinished.map { after.players[it].color.teamId }.distinct().size
+                unfinished.isEmpty() || (totalTeams >= 2 && remainingTeams <= 1)
+            } else {
+                unfinished.size <= 1
+            }
+            if (gameDone) {
+                return nextTurn(after.copy(pendingDice = emptyList(), activeDieIndex = 0), extraTurn = false, event = after.lastEvent)
+            }
+            val bonusRollEarned = (finalCaptured && rules.captureGivesExtraTurn) || (reachedHome && rules.homeGivesExtraTurn)
+            if (bonusRollEarned && roller !in after.ranking) {
+                return after.copy(
+                    phase = Phase.ROLL,
+                    consecutiveSixes = 0,
+                    pendingDice = remainingDice,
+                    activeDieIndex = 0,
+                    movable = emptyList(),
+                )
+            }
+            if (remainingDice.isNotEmpty() && roller !in after.ranking) {
+                return enterMoveWithQueue(after, remainingDice, fallbackEvent = after.lastEvent)
+            }
+            return nextTurn(after.copy(pendingDice = emptyList(), activeDieIndex = 0), extraTurn = false, event = after.lastEvent)
         }
 
         val defaultExtra = (dice == 6 && rules.sixGivesExtraTurn) ||
@@ -354,6 +467,8 @@ class GameEngine(
                 phase = Phase.OVER,
                 ranking = state.ranking + unfinished,
                 movable = emptyList(),
+                pendingDice = emptyList(),
+                activeDieIndex = 0,
                 lastEvent = event.copy(type = EventType.GAME_OVER),
             )
         }
@@ -369,6 +484,8 @@ class GameEngine(
             phase = Phase.ROLL,
             consecutiveSixes = 0,
             movable = emptyList(),
+            pendingDice = emptyList(),
+            activeDieIndex = 0,
             lastEvent = event,
         )
     }

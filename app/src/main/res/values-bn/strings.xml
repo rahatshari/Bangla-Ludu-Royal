@@ -156,6 +156,12 @@
     <string name="chat_oh_no">হায় হায়, কেটে দিল! 😱</string>
     <string name="chat_gg">খেলা জমে গেছে! 😎</string>
     <string name="chat_thanks">ধন্যবাদ পার্টনার! 🙏</string>
+    <string name="chat_type_placeholder">মেসেজ লিখুন…</string>
+    <string name="chat_send">পাঠান</string>
+    <string name="rule_stacked_dice">আগে সম্পূর্ণ দান চালবে (যেমন ৬+২), তারপর একসাথে গুটি চলবে</string>
+    <string name="rule_last_token_capture_bonus">শেষ গুটির কাটার বোনাস দান কাজে না লাগলে কাটতে পারবে না</string>
+    <string name="stacked_dice_queue_label">জমা দান:</string>
+    <string name="stacked_dice_roll_again">আবার চালুন!</string>
 
     <!-- Game Over -->
     <string name="game_over">খেলা সমাপ্ত!</string>

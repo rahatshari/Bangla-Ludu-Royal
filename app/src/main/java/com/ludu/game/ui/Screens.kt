@@ -7,12 +7,16 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
@@ -36,6 +40,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -44,10 +49,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
@@ -334,7 +342,7 @@ private fun handleBottomNav(tab: BottomNavTab, vm: GameViewModel) {
 
 // =================================================================== Home Screen (Phase 2.2: Zero Duplicates, 5 Distinct Modes)
 
-private enum class HomeHubModal { NONE, NEARBY_WIFI_BT, TEAM_2V2, WIFI, BLUETOOTH, ONLINE_TEAM }
+private enum class HomeHubModal { NONE, NEARBY_WIFI_BT, WIFI, BLUETOOTH }
 
 @Composable
 fun HomeScreen(
@@ -495,7 +503,7 @@ fun HomeScreen(
                     borderColor = Color(0xFFFBBF24),
                     textOutlineColor = Color(0xFF450A0A),
                     badgeText = "★ ${"2v2".toLocalizedDigits(bengaliDigits)}",
-                    onClick = { activeModal = HomeHubModal.TEAM_2V2 },
+                    onClick = vm::startBanglaTeam,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -523,37 +531,6 @@ fun HomeScreen(
                 vm.prepareStandardMultiplayerRules()
                 activeModal = HomeHubModal.BLUETOOTH
             },
-            onDismiss = { activeModal = HomeHubModal.NONE },
-        )
-        HomeHubModal.TEAM_2V2 -> TeamLuduMode3DDialog(
-            onSamePhone = {
-                activeModal = HomeHubModal.NONE
-                vm.startBanglaTeam()
-            },
-            onOnlineTeam = {
-                vm.prepareTeamMultiplayerRules()
-                activeModal = HomeHubModal.ONLINE_TEAM
-            },
-            onWifiTeam = {
-                vm.prepareTeamMultiplayerRules()
-                activeModal = HomeHubModal.WIFI
-            },
-            onBtTeam = {
-                vm.prepareTeamMultiplayerRules()
-                activeModal = HomeHubModal.BLUETOOTH
-            },
-            onMyRules = {
-                activeModal = HomeHubModal.NONE
-                showTeamRulesFromHome = true
-            },
-            onDismiss = { activeModal = HomeHubModal.NONE },
-        )
-        HomeHubModal.ONLINE_TEAM -> MultiplayerHub3DDialog(
-            title = stringResource(R.string.mp_hub_online_title),
-            subtitle = stringResource(R.string.online_help),
-            isWifi = true,
-            onHost = { activeModal = HomeHubModal.NONE; onHostOnline() },
-            onJoin = { activeModal = HomeHubModal.NONE; onJoinOnline() },
             onDismiss = { activeModal = HomeHubModal.NONE },
         )
         HomeHubModal.WIFI -> MultiplayerHub3DDialog(
@@ -2779,6 +2756,79 @@ fun LobbyScreen(
                         modifier = Modifier.fillMaxWidth(),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                     ) {
+                        // Separate mode selector inside Online, Wi-Fi & Bluetooth lobbies:
+                        // Standard Ludo vs User's Custom Team Ludo (2v2)
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0xFF051821).copy(alpha = 0.72f))
+                                .border(1.dp, LudoColors.Gold.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                                .padding(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            val stdSelected = !vm.isTeamLuduSession
+                            val teamSelected = vm.isTeamLuduSession
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(
+                                        if (stdSelected) {
+                                            Brush.verticalGradient(listOf(Color(0xFF0F766E), Color(0xFF115E59)))
+                                        } else {
+                                            Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
+                                        },
+                                    )
+                                    .border(
+                                        width = if (stdSelected) 1.4.dp else 0.dp,
+                                        color = if (stdSelected) Color(0xFF5EEAD4) else Color.Transparent,
+                                        shape = RoundedCornerShape(10.dp),
+                                    )
+                                    .clickable(enabled = isHost && !stdSelected) { vm.selectMultiplayerTeamLudu(false) }
+                                    .padding(vertical = 9.dp, horizontal = 6.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "🎲 ${stringResource(R.string.mp_tab_standard)}",
+                                    color = if (stdSelected) Color.White else Color(0xFF94A3B8),
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(
+                                        if (teamSelected) {
+                                            Brush.verticalGradient(listOf(Color(0xFFB91C1C), Color(0xFF7F1D1D)))
+                                        } else {
+                                            Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
+                                        },
+                                    )
+                                    .border(
+                                        width = if (teamSelected) 1.5.dp else 0.dp,
+                                        color = if (teamSelected) LudoColors.GoldLight else Color.Transparent,
+                                        shape = RoundedCornerShape(10.dp),
+                                    )
+                                    .clickable(enabled = isHost && !teamSelected) { vm.selectMultiplayerTeamLudu(true) }
+                                    .padding(vertical = 9.dp, horizontal = 6.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "★ ${stringResource(R.string.mode_card_team_2v2)}",
+                                    color = if (teamSelected) Color(0xFFFEF08A) else Color(0xFF94A3B8),
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
                         if (vm.isTeamLuduSession) {
                             OutlinedGameText(
                                 text = stringResource(R.string.team_2v2_only_rules_title),
@@ -3043,6 +3093,8 @@ private fun TeamLuduRegionalRulesDialog(
                 RuleSwitch3D(stringResource(R.string.rule_star_safe), r.starSquaresSafe, editable && r.safeSquares) { v -> set { it.copy(starSquaresSafe = v) } }
                 RuleSwitch3D(stringResource(R.string.rule_blockade), r.blockadeEnabled, editable) { v -> set { it.copy(blockadeEnabled = v) } }
                 RuleSwitch3D(stringResource(R.string.rule_double_safe), r.doubleIsSafe, editable) { v -> set { it.copy(doubleIsSafe = v) } }
+                RuleSwitch3D(stringResource(R.string.rule_stacked_dice), r.stackedDiceRoll, editable) { v -> set { it.copy(stackedDiceRoll = v) } }
+                RuleSwitch3D(stringResource(R.string.rule_last_token_capture_bonus), r.lastTokenCaptureNeedsBonus, editable) { v -> set { it.copy(lastTokenCaptureNeedsBonus = v) } }
                 RuleSwitch3D(stringResource(R.string.rule_must_capture), r.mustCaptureToEnterHome, editable) { v -> set { it.copy(mustCaptureToEnterHome = v) } }
                 RuleSwitch3D(stringResource(R.string.rule_exact), r.exactRollToFinish, editable) { v -> set { it.copy(exactRollToFinish = v) } }
                 RuleSwitch3D(stringResource(R.string.rule_quick_mode), r.quickMode, editable) { v -> set { it.copy(quickMode = v) } }
@@ -3739,6 +3791,19 @@ fun GameScreen(
                                 .padding(top = 8.dp, start = 10.dp, end = 10.dp),
                         )
                     }
+                    if (vm.rules.stackedDiceRoll && state.pendingDice.isNotEmpty() && state.phase != Phase.OVER) {
+                        StackedDiceQueueBanner(
+                            pendingDice = state.pendingDice,
+                            activeDieIndex = state.activeDieIndex,
+                            isMovePhase = state.phase == Phase.MOVE,
+                            interactive = vm.isMyTurn,
+                            bengaliDigits = bengaliDigits,
+                            onSelectDie = vm::onSelectPendingDie,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 8.dp),
+                        )
+                    }
                 }
                 Column(
                     Modifier
@@ -3764,6 +3829,7 @@ fun GameScreen(
                         CourtDicePod3D(
                             courtColor = PlayerColor.RED,
                             isRightSide = false,
+                            isTopRow = true,
                             diceVal = courtDiceValue(PlayerColor.RED),
                             courtRollId = courtRollId(PlayerColor.RED),
                             state = state,
@@ -3775,6 +3841,7 @@ fun GameScreen(
                         CourtDicePod3D(
                             courtColor = PlayerColor.GREEN,
                             isRightSide = true,
+                            isTopRow = true,
                             diceVal = courtDiceValue(PlayerColor.GREEN),
                             courtRollId = courtRollId(PlayerColor.GREEN),
                             state = state,
@@ -3788,6 +3855,7 @@ fun GameScreen(
                         CourtDicePod3D(
                             courtColor = PlayerColor.BLUE,
                             isRightSide = false,
+                            isTopRow = false,
                             diceVal = courtDiceValue(PlayerColor.BLUE),
                             courtRollId = courtRollId(PlayerColor.BLUE),
                             state = state,
@@ -3799,6 +3867,7 @@ fun GameScreen(
                         CourtDicePod3D(
                             courtColor = PlayerColor.YELLOW,
                             isRightSide = true,
+                            isTopRow = false,
                             diceVal = courtDiceValue(PlayerColor.YELLOW),
                             courtRollId = courtRollId(PlayerColor.YELLOW),
                             state = state,
@@ -3856,6 +3925,7 @@ fun GameScreen(
                         CourtDicePod3D(
                             courtColor = topLeftColor,
                             isRightSide = false,
+                            isTopRow = true,
                             diceVal = courtDiceValue(topLeftColor),
                             courtRollId = courtRollId(topLeftColor),
                             state = state,
@@ -3867,6 +3937,7 @@ fun GameScreen(
                         CourtDicePod3D(
                             courtColor = topRightColor,
                             isRightSide = true,
+                            isTopRow = true,
                             diceVal = courtDiceValue(topRightColor),
                             courtRollId = courtRollId(topRightColor),
                             state = state,
@@ -3895,12 +3966,26 @@ fun GameScreen(
                                     .padding(top = 8.dp, start = 10.dp, end = 10.dp),
                             )
                         }
+                        if (vm.rules.stackedDiceRoll && state.pendingDice.isNotEmpty() && state.phase != Phase.OVER) {
+                            StackedDiceQueueBanner(
+                                pendingDice = state.pendingDice,
+                                activeDieIndex = state.activeDieIndex,
+                                isMovePhase = state.phase == Phase.MOVE,
+                                interactive = vm.isMyTurn,
+                                bengaliDigits = bengaliDigits,
+                                onSelectDie = vm::onSelectPendingDie,
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = 8.dp),
+                            )
+                        }
                     }
 
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CourtDicePod3D(
                             courtColor = bottomLeftColor,
                             isRightSide = false,
+                            isTopRow = false,
                             diceVal = courtDiceValue(bottomLeftColor),
                             courtRollId = courtRollId(bottomLeftColor),
                             state = state,
@@ -3912,6 +3997,7 @@ fun GameScreen(
                         CourtDicePod3D(
                             courtColor = bottomRightColor,
                             isRightSide = true,
+                            isTopRow = false,
                             diceVal = courtDiceValue(bottomRightColor),
                             courtRollId = courtRollId(bottomRightColor),
                             state = state,
@@ -3942,6 +4028,7 @@ fun GameScreen(
     if (showChatSheet) {
         QuickChat3DDialog(
             teamPlay = vm.rules.teamPlay,
+            allowCustomText = vm.mode != Mode.LOCAL && vm.transportKind == TransportKind.ONLINE,
             onSend = { emoji, text ->
                 vm.sendReaction(emoji, text)
                 showChatSheet = false
@@ -4107,6 +4194,7 @@ private fun GameTopCrestBar3D(
 private fun CourtDicePod3D(
     courtColor: PlayerColor,
     isRightSide: Boolean,
+    isTopRow: Boolean = true,
     diceVal: Int,
     courtRollId: Int,
     state: GameState,
@@ -4309,27 +4397,109 @@ private fun CourtDicePod3D(
 
         AnimatedVisibility(
             visible = bubble != null,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = scaleIn(
+                initialScale = 0.35f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMedium,
+                ),
+            ) + fadeIn(tween(180)),
+            exit = scaleOut(targetScale = 0.65f, animationSpec = tween(180)) + fadeOut(tween(180)),
             modifier = Modifier
-                .align(if (isRightSide) Alignment.TopStart else Alignment.TopEnd)
-                .padding(2.dp),
+                .align(if (isTopRow) Alignment.TopCenter else Alignment.BottomCenter)
+                .offset(y = if (isTopRow) (-58).dp else 58.dp),
         ) {
             if (bubble != null) {
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = Color.White,
-                    border = BorderStroke(1.5.dp, LudoColors.GoldDeep),
-                    shadowElevation = 6.dp,
-                ) {
-                    Row(
-                        Modifier.padding(horizontal = 9.dp, vertical = 3.5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                val emojiAnim = rememberInfiniteTransition(label = "emojiReactionAnim")
+                val emojiScale by emojiAnim.animateFloat(
+                    initialValue = 0.92f,
+                    targetValue = 1.16f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(480, easing = FastOutSlowInEasing),
+                        repeatMode = RepeatMode.Reverse,
+                    ),
+                    label = "emojiScale",
+                )
+                val emojiWiggle by emojiAnim.animateFloat(
+                    initialValue = -10f,
+                    targetValue = 10f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(380, easing = FastOutSlowInEasing),
+                        repeatMode = RepeatMode.Reverse,
+                    ),
+                    label = "emojiWiggle",
+                )
+                val floatY by emojiAnim.animateFloat(
+                    initialValue = -3f,
+                    targetValue = 3f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(560, easing = FastOutSlowInEasing),
+                        repeatMode = RepeatMode.Reverse,
+                    ),
+                    label = "emojiFloatY",
+                )
+
+                if (bubble.text.isEmpty()) {
+                    // Big lively animated emoji badge floating in open space above/below player's name
+                    Box(
+                        modifier = Modifier
+                            .graphicsLayer { translationY = floatY }
+                            .size(52.dp)
+                            .shadow(10.dp, CircleShape)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.radialGradient(
+                                    listOf(Color(0xFF155E75), Color(0xFF0A2E38), Color(0xFF06181F)),
+                                ),
+                            )
+                            .border(2.2.dp, LudoColors.GoldLight, CircleShape),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        if (bubble.emoji.isNotEmpty()) Text(bubble.emoji, fontSize = 14.sp)
-                        if (bubble.text.isNotEmpty()) {
-                            Text(bubble.text, color = Color(0xFF0F172A), fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                        Text(
+                            text = bubble.emoji,
+                            fontSize = 30.sp,
+                            modifier = Modifier.graphicsLayer {
+                                scaleX = emojiScale
+                                scaleY = emojiScale
+                                rotationZ = emojiWiggle
+                            },
+                        )
+                    }
+                } else {
+                    // Crisp floating speech pill for quick phrases & Online typed chat messages
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = Color(0xFFFFFBEB),
+                        border = BorderStroke(2.dp, LudoColors.Gold),
+                        shadowElevation = 9.dp,
+                        modifier = Modifier
+                            .graphicsLayer { translationY = floatY }
+                            .widthIn(max = 175.dp),
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            if (bubble.emoji.isNotEmpty()) {
+                                Text(
+                                    text = bubble.emoji,
+                                    fontSize = 18.sp,
+                                    modifier = Modifier.graphicsLayer {
+                                        scaleX = emojiScale
+                                        scaleY = emojiScale
+                                        rotationZ = emojiWiggle * 0.7f
+                                    },
+                                )
+                            }
+                            Text(
+                                text = bubble.text,
+                                color = Color(0xFF0F172A),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }
@@ -4397,6 +4567,7 @@ private fun PauseMenu3DDialog(
 @Composable
 private fun QuickChat3DDialog(
     teamPlay: Boolean,
+    allowCustomText: Boolean = false,
     onSend: (emoji: String, text: String) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -4408,6 +4579,13 @@ private fun QuickChat3DDialog(
         add("😱" to stringResource(R.string.chat_oh_no))
         add("😎" to stringResource(R.string.chat_gg))
         if (teamPlay) add("🙏" to stringResource(R.string.chat_thanks))
+    }
+    var customMsg by remember { mutableStateOf("") }
+    fun submitCustomMessage() {
+        val cleaned = customMsg.trim().take(80)
+        if (cleaned.isNotEmpty()) {
+            onSend("💬", cleaned)
+        }
     }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -4446,6 +4624,67 @@ private fun QuickChat3DDialog(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(em, fontSize = 22.sp)
+                    }
+                }
+            }
+            if (allowCustomText) {
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = customMsg,
+                        onValueChange = { if (it.length <= 80) customMsg = it },
+                        placeholder = {
+                            Text(
+                                text = stringResource(R.string.chat_type_placeholder),
+                                color = Color(0xFF94A3B8),
+                                fontSize = 13.sp,
+                            )
+                        },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                        keyboardActions = KeyboardActions(onSend = { submitCustomMessage() }),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedBorderColor = LudoColors.GoldLight,
+                            unfocusedBorderColor = LudoColors.Gold.copy(alpha = 0.55f),
+                            focusedContainerColor = Color(0xFF061A22),
+                            unfocusedContainerColor = Color(0xFF061A22),
+                            cursorColor = LudoColors.GoldLight,
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f),
+                    )
+                    val canSend = customMsg.isNotBlank()
+                    Box(
+                        Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (canSend) {
+                                    Brush.verticalGradient(listOf(Color(0xFF22C55E), Color(0xFF15803D)))
+                                } else {
+                                    Brush.verticalGradient(listOf(Color(0xFF1E3A44), Color(0xFF0F252C)))
+                                },
+                            )
+                            .border(
+                                width = 1.5.dp,
+                                color = if (canSend) Color(0xFF86EFAC) else Color.White.copy(alpha = 0.2f),
+                                shape = CircleShape,
+                            )
+                            .clickable(enabled = canSend) { submitCustomMessage() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Send,
+                            contentDescription = stringResource(R.string.chat_send),
+                            tint = if (canSend) Color.White else Color(0xFF64748B),
+                            modifier = Modifier.size(21.dp),
+                        )
                     }
                 }
             }
@@ -4502,6 +4741,80 @@ private fun OfflinePlayersBoardBanner(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+@Composable
+private fun StackedDiceQueueBanner(
+    pendingDice: List<Int>,
+    activeDieIndex: Int,
+    isMovePhase: Boolean,
+    interactive: Boolean,
+    bengaliDigits: Boolean,
+    onSelectDie: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .shadow(10.dp, RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(16.dp))
+            .background(Brush.horizontalGradient(listOf(Color(0xEE0B3540), Color(0xEE061E26))))
+            .border(1.8.dp, LudoColors.GoldLight, RoundedCornerShape(16.dp))
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.stacked_dice_queue_label),
+            color = Color(0xFFFEF08A),
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.ExtraBold,
+        )
+        pendingDice.forEachIndexed { idx, die ->
+            val isSelected = isMovePhase && idx == activeDieIndex
+            val dieGlyph = when (die) {
+                1 -> "⚀"
+                2 -> "⚁"
+                3 -> "⚂"
+                4 -> "⚃"
+                5 -> "⚄"
+                else -> "⚅"
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(
+                        if (isSelected) {
+                            Brush.verticalGradient(listOf(Color(0xFFFDE047), Color(0xFFD97706)))
+                        } else {
+                            Brush.verticalGradient(listOf(Color(0xFF134E4A), Color(0xFF0A2E38)))
+                        },
+                    )
+                    .border(
+                        width = if (isSelected) 1.8.dp else 1.dp,
+                        color = if (isSelected) Color.White else LudoColors.Gold.copy(alpha = 0.55f),
+                        shape = RoundedCornerShape(10.dp),
+                    )
+                    .clickable(enabled = isMovePhase && interactive) { onSelectDie(idx) }
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "$dieGlyph ${die.formatLocalized(bengaliDigits)}",
+                    color = if (isSelected) Color(0xFF451A03) else Color.White,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+            }
+        }
+        if (!isMovePhase) {
+            Text(
+                text = stringResource(R.string.stacked_dice_roll_again),
+                color = Color(0xFF4ADE80),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.ExtraBold,
+            )
+        }
     }
 }
 
@@ -5026,6 +5339,8 @@ fun RulesScreen(vm: GameViewModel) {
                 RuleSwitch3D(stringResource(R.string.rule_star_safe), r.starSquaresSafe, editable && r.safeSquares) { v -> set { it.copy(starSquaresSafe = v) } }
                 RuleSwitch3D(stringResource(R.string.rule_blockade), r.blockadeEnabled, editable) { v -> set { it.copy(blockadeEnabled = v) } }
                 RuleSwitch3D(stringResource(R.string.rule_double_safe), r.doubleIsSafe, editable) { v -> set { it.copy(doubleIsSafe = v) } }
+                RuleSwitch3D(stringResource(R.string.rule_stacked_dice), r.stackedDiceRoll, editable) { v -> set { it.copy(stackedDiceRoll = v) } }
+                RuleSwitch3D(stringResource(R.string.rule_last_token_capture_bonus), r.lastTokenCaptureNeedsBonus, editable) { v -> set { it.copy(lastTokenCaptureNeedsBonus = v) } }
                 RuleSwitch3D(stringResource(R.string.rule_must_capture), r.mustCaptureToEnterHome, editable) { v -> set { it.copy(mustCaptureToEnterHome = v) } }
                 RuleSwitch3D(stringResource(R.string.rule_exact), r.exactRollToFinish, editable) { v -> set { it.copy(exactRollToFinish = v) } }
             }

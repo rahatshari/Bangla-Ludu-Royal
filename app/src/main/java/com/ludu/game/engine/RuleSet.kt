@@ -96,6 +96,10 @@ data class RuleSet(
     val rushDurationSeconds: Int = 0,
     /** Ludo King 3-Life rule: max missed turns before auto AI takeover (0 = disabled, 3 = standard timed). */
     val maxMissedTurns: Int = 0,
+    /** Bangla Team Ludo: roll all consecutive 6s + final die first (e.g. 6 then 2), then play all queued dice together. */
+    val stackedDiceRoll: Boolean = false,
+    /** Bangla Team Ludo: when only 1 unfinished token remains (none in yard), it cannot capture if the bonus roll cannot be used. */
+    val lastTokenCaptureNeedsBonus: Boolean = false,
     /** IDs of extra custom regional rules (see [RegionalRules]) that are switched on. */
     val customRules: Set<String> = emptySet(),
 ) {
@@ -110,6 +114,24 @@ data class RuleSet(
     }
 
     companion object {
+        /**
+         * User's exclusive Custom Team Ludo (2v2) default rules:
+         * - 30s turn timer
+         * - Stacked Dice Roll (roll 6 + next die first, then play all queued dice; 3 sixes forfeit)
+         * - Last token cannot capture if capture bonus roll cannot be used
+         * - Secondary hollow star squares are NOT safe (tokens can be cut there)
+         * - Same-team pairs cannot be cut (doubleIsSafe = true)
+         */
+        fun customTeamLuduDefault(): RuleSet = RuleSet(
+            teamPlay = true,
+            partnerSharedControl = true,
+            turnTimerSeconds = 30,
+            starSquaresSafe = false,
+            doubleIsSafe = true,
+            stackedDiceRoll = true,
+            lastTokenCaptureNeedsBonus = true,
+        )
+
         /**
          * Pure standard commercial Ludo rules (Ludo King / Ludo Club standard) used across all
          * non-Team-2v2 modes (Online, Vs Computer, Pass & Play, Wi-Fi, and Bluetooth).
@@ -135,6 +157,8 @@ data class RuleSet(
             tokensToWin = 4,
             rushDurationSeconds = 0,
             maxMissedTurns = if (turnTimerSeconds > 0) 3 else 0,
+            stackedDiceRoll = false,
+            lastTokenCaptureNeedsBonus = false,
             customRules = emptySet(),
         )
 

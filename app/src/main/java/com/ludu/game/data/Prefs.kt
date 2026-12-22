@@ -101,10 +101,34 @@ class Prefs(context: Context) {
 
     /** Regional rules strictly scoped to Team Ludo (2v2) only — never applied to standard modes. */
     var teamRules: RuleSet
-        get() = sp.getString("teamRules", null)?.let {
-            try { json.decodeFromString(RuleSet.serializer(), it) } catch (_: Exception) { null }
-        }?.copy(teamPlay = true) ?: RuleSet(teamPlay = true, partnerSharedControl = true)
-        set(v) = sp.edit().putString("teamRules", json.encodeToString(RuleSet.serializer(), v.copy(teamPlay = true))).apply()
+        get() {
+            val saved = sp.getString("teamRules", null)?.let {
+                try { json.decodeFromString(RuleSet.serializer(), it) } catch (_: Exception) { null }
+            }?.copy(teamPlay = true)
+            if (saved == null) {
+                return RuleSet.customTeamLuduDefault()
+            }
+            if (!sp.getBoolean("teamRegionalV312Migrated", false)) {
+                val upgraded = saved.copy(
+                    teamPlay = true,
+                    turnTimerSeconds = if (saved.turnTimerSeconds <= 0) 30 else saved.turnTimerSeconds,
+                    starSquaresSafe = false,
+                    doubleIsSafe = true,
+                    stackedDiceRoll = true,
+                    lastTokenCaptureNeedsBonus = true,
+                )
+                sp.edit()
+                    .putString("teamRules", json.encodeToString(RuleSet.serializer(), upgraded))
+                    .putBoolean("teamRegionalV312Migrated", true)
+                    .apply()
+                return upgraded
+            }
+            return saved
+        }
+        set(v) = sp.edit()
+            .putString("teamRules", json.encodeToString(RuleSet.serializer(), v.copy(teamPlay = true)))
+            .putBoolean("teamRegionalV312Migrated", true)
+            .apply()
 
     var rules: RuleSet
         get() = sp.getString("rules", null)?.let {

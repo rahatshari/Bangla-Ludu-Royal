@@ -97,7 +97,18 @@ internal object WavSynth {
         ),
         TIMER_TICK(
             "timer_tick.wav",
-            listOf(Note(880.0, 24, 0.18)),
+            listOf(
+                Note(987.77, 55, 0.52),
+                Note(1318.51, 45, 0.42),
+            ),
+        ),
+        TIMER_EXPIRED(
+            "timer_expired.wav",
+            listOf(
+                Note(659.25, 85, 0.50),
+                Note(523.25, 95, 0.48),
+                Note(392.00, 170, 0.52),
+            ),
         ),
         WIN_FANFARE(
             "win_fanfare.wav",
@@ -208,7 +219,7 @@ class SoundEffects(context: Context) {
         if (pool != null) {
             scope.launch {
                 try {
-                    val dir = File(appContext.cacheDir, "ludu_sfx_v2")
+                    val dir = File(appContext.cacheDir, "ludu_sfx_v3")
                     if (!dir.exists()) dir.mkdirs()
                     for (effect in WavSynth.Effect.entries) {
                         if (released) break
@@ -284,8 +295,16 @@ class SoundEffects(context: Context) {
         play(WavSynth.Effect.CHAT_POP, volume = 0.8f, priority = 1)
     }
 
-    fun playTimerTick() {
-        play(WavSynth.Effect.TIMER_TICK, volume = 0.5f, priority = 0)
+    fun playTimerTick(secondsLeft: Int = 5) {
+        val urgency = (7 - secondsLeft.coerceIn(1, 7)) / 6f
+        val rate = 0.94f + urgency * 0.34f
+        if (secondsLeft <= 3) vibrate(18)
+        play(WavSynth.Effect.TIMER_TICK, volume = 0.88f, rate = rate, priority = 2)
+    }
+
+    fun playTimerExpired() {
+        vibratePattern(longArrayOf(0, 35, 30, 55))
+        play(WavSynth.Effect.TIMER_EXPIRED, volume = 0.94f, priority = 2)
     }
 
     fun playWinFanfare() {

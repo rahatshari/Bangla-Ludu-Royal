@@ -142,4 +142,134 @@ class LudoKingRulesTest {
         )
         assertEquals(listOf(2), engine.controllableOwners(redFinished, roller = 0))
     }
+
+    @Test
+    fun rollingSixWithNoLegalMovePassesTurnImmediately() {
+        val engine = GameEngine(RuleSet.standardLudo())
+        val base = engine.newGame(
+            listOf(PlayerColor.RED, PlayerColor.GREEN),
+            listOf("Red", "Green"),
+        )
+        // Red has 3 tokens already finished and 1 token needing exactly 3 to finish (Board.FINISH - 3).
+        val endgame = base.copy(
+            players = base.players.toMutableList().also {
+                it[0] = it[0].copy(tokens = listOf(Board.FINISH, Board.FINISH, Board.FINISH, Board.FINISH - 3))
+            },
+        )
+        val afterSix = engine.roll(endgame, 6)
+        assertEquals(EventType.NO_MOVE, afterSix.lastEvent.type)
+        assertEquals(Phase.ROLL, afterSix.phase)
+        assertEquals(1, afterSix.current) // Turn must pass immediately to Green (no extra turn on unusable 6)
+    }
+
+    @Test
+    fun customTeamLuduStackedDiceQueuesSixThenTwoAndThreeSixesForfeit() {
+        val rules = RuleSet.customTeamLuduDefault()
+        val engine = GameEngine(rules)
+        val base = engine.newGame(
+            listOf(PlayerColor.RED, PlayerColor.GREEN, PlayerColor.YELLOW, PlayerColor.BLUE),
+            listOf("Red", "Green", "Yellow", "Blue"),
+        )
+        // Roll 6 -> stays in Phase.ROLL with pendingDice = [6]
+        val r1 = engine.roll(base, 6)
+        assertEquals(Phase.ROLL, r1.phase)
+        assertEquals(0, r1.current)
+        assertEquals(listOf(6), r1.pendingDice)
+
+        // Roll 2 -> enters Phase.MOVE with pendingDice = [6, 2], active die = 6
+        val r2 = engine.roll(r1, 2)
+        assertEquals(Phase.MOVE, r2.phase)
+        assertEquals(0, r2.current)
+        assertEquals(listOf(6, 2), r2.pendingDice)
+        assertEquals(6, r2.dice)
+
+        // Move with 6 (release token 0) -> stays in Phase.MOVE with pendingDice = [2], active die = 2
+        val m1 = engine.move(r2, MoveChoice(0, 0))
+        assertEquals(Phase.MOVE, m1.phase)
+        assertEquals(0, m1.current)
+        assertEquals(listOf(2), m1.pendingDice)
+        assertEquals(2, m1.dice)
+
+        // Move with 2 -> queue empty, turn passes to Green (player 1)
+        val m2 = engine.move(m1, MoveChoice(0, 0))
+        assertEquals(Phase.ROLL, m2.phase)
+        assertEquals(1, m2.current)
+        assertTrue(m2.pendingDice.isEmpty())
+
+        // Three consecutive 6s forfeit all accumulated dice
+        val s1 = engine.roll(base, 6)
+        val s2 = engine.roll(s1, 6)
+        val s3 = engine.roll(s2, 6)
+        assertEquals(EventType.THREE_SIXES, s3.lastEvent.type)
+        assertEquals(1, s3.current)
+        assertTrue(s3.pendingDice.isEmpty())
+    }
+
+    @Test
+    fun customTeamLuduSecondaryStarNotSafeAndTeamPairProtected() {
+        val rules = RuleSet.customTeamLuduDefault()
+        assertFalse(rules.starSquaresSafe)
+        assertTrue(rules.doubleIsSafe)
+        val engine = GameEngine(rules)
+        // Secondary hollow star (start + 8) is NOT safe, while primary colored start square IS safe
+        assertFalse(engine.isSafe((PlayerColor.RED.startIndex + 8) % Board.TRACK_LENGTH))
+        assertTrue(engine.isSafe(PlayerColor.RED.startIndex))
+
+        val base = engine.newGame(
+            listOf(PlayerColor.RED, PlayerColor.GREEN, PlayerColor.YELLOW, PlayerColor.BLUE),
+            listOf("Red", "Green", "Yellow", "Blue"),
+        )
+        // Put 1 Green token on Red's secondary star (rel 8 for Red -> abs 8 -> rel 47 for Green since Green starts at 13: (13+47)%52 = 8)
+        val greenRelAtAbs8 = (8 - PlayerColor.GREEN.startIndex + Board.TRACK_LENGTH) % Board.TRACK_LENGTH
+        val singleOppState = base.copy(
+            players = base.players.toMutableList().also {
+                it[0] = it[0].copy(tokens = listOf(5, Board.YARD, Board.YARD, Board.YARD))
+                it[1] = it[1].copy(tokens = listOf(greenRelAtAbs8, Board.YARD, Board.YARD, Board.YARD))
+            },
+        )
+        val afterCutOnStar = engine.move(engine.roll(singleOppState, 3), MoveChoice(0, 0))
+        assertEquals(EventType.CAPTURED, afterCutOnStar.lastEvent.type)
+        assertEquals(Board.YARD, afterCutOnStar.players[1].tokens[0])
+
+        // Now put a Green+Blue same-team pair on abs 8 -> Red CANNOT cut them!
+        val blueRelAtAbs8 = (8 - PlayerColor.BLUE.startIndex + Board.TRACK_LENGTH) % Board.TRACK_LENGTH
+        val teamPairState = singleOppState.copy(
+            players = singleOppState.players.toMutableList().also {
+                it[3] = it[3].copy(tokens = listOf(blueRelAtAbs8, Board.YARD, Board.YARD, Board.YARD))
+            },
+        )
+        val afterLandingOnTeamPair = engine.move(engine.roll(teamPairState, 3), MoveChoice(0, 0))
+        assertEquals(EventType.MOVED, afterLandingOnTeamPair.lastEvent.type)
+        assertEquals(greenRelAtAbs8, afterLandingOnTeamPair.players[1].tokens[0])
+        assertEquals(blueRelAtAbs8, afterLandingOnTeamPair.players[3].tokens[0])
+    }
+
+    @Test
+    fun customTeamLuduLastTokenCannotCaptureWhenBonusUnusable() {
+        val rules = RuleSet.customTeamLuduDefault()
+        val engine = GameEngine(rules)
+        val base = engine.newGame(
+            listOf(PlayerColor.RED, PlayerColor.GREEN, PlayerColor.YELLOW, PlayerColor.BLUE),
+            listOf("Red", "Green", "Yellow", "Blue"),
+        )
+        // Red & Yellow team has ONLY 1 unfinished token left (Red token 0 at rel 47, all other 7 tokens at FINISH).
+        // Green has a token at abs 49 (rel 36 for Green: (13+36)%52 = 49).
+        // Red rolls [6, 2]: if Red uses 2 to land on 49 (where Green sits), spending the remaining 6 puts Red at 55 (inside home column > FINISH-6),
+        // so bonus roll cannot be guaranteed usable -> capture must be blocked!
+        val greenRelAtAbs49 = (49 - PlayerColor.GREEN.startIndex + Board.TRACK_LENGTH) % Board.TRACK_LENGTH
+        val endgame = base.copy(
+            players = base.players.toMutableList().also {
+                it[0] = it[0].copy(tokens = listOf(47, Board.FINISH, Board.FINISH, Board.FINISH))
+                it[2] = it[2].copy(tokens = List(4) { Board.FINISH })
+                it[1] = it[1].copy(tokens = listOf(greenRelAtAbs49, Board.YARD, Board.YARD, Board.YARD))
+            },
+        )
+        val r1 = engine.roll(endgame, 6)
+        val r2 = engine.roll(r1, 2)
+        // Select the '2' die (index 1) to move 47 -> 49 where Green is sitting
+        val selectedTwo = engine.selectPendingDie(r2, 1)
+        val afterMove = engine.move(selectedTwo, MoveChoice(0, 0))
+        assertEquals(EventType.MOVED, afterMove.lastEvent.type)
+        assertEquals(greenRelAtAbs49, afterMove.players[1].tokens[0]) // Green NOT cut!
+    }
 }
