@@ -1,7 +1,7 @@
 {
-  "versionCode": 30103,
-  "versionName": "3.1.3",
+  "versionCode": 30104,
+  "versionName": "3.1.4",
   "apkUrl": "https://github.com/rahatshari/Bangla-Ludu-Royal/releases/latest/download/Bangla-Ludu-Royal.apk",
-  "notesBn": "v3.1.3: কাস্টম টিম লুডু (২ বনাম ২) মোডে 'জমা দান' বারটি বোর্ডের বাইরে নিচের ফাঁকা জায়গায় সরানো হয়েছে যাতে কোনো গুটি ঢাকা না পড়ে, এবং ৬-এর পর অন্য সংখ্যা পড়লে ৩ডি ছক্কায় সংখ্যার অমিল সম্পূর্ণ ঠিক করা হয়েছে।",
-  "notesEn": "v3.1.3: Moved the Custom Team Ludo (2v2) Stacked Dice Queue bar cleanly outside the board below the bottom player pods so no tokens are covered, and fixed the 3D dice face mismatch when rolling a non-6 after a 6."
+  "notesBn": "v3.1.4: কাস্টম টিম লুডু (২ বনাম ২) মোডে লুডু স্টার স্টাইলে প্রত্যেক প্লেয়ারের কার্ডের সাথে মিনি ৩ডি ডাইস ট্রে, ৮টি অরিজিনাল ৬০ FPS ৩ডি অ্যানিমেটেড ইমোজি (হাসি, কান্না, রাগ, অবাক, কুল ও ভালোবাসা), কম্পিউটারের সাথে জিতলে বাকি বটদের খেলার অপেক্ষা ছাড়াই সাথে সাথে ফলাফল, এবং মানুষের মতো উচ্চ বুদ্ধিমত্তার ট্রেনড AI বট!",
+  "notesEn": "v3.1.4: Added Ludo Star-style per-player floating mini 3D dice tray for Custom Team Ludo (2v2), 8 bespoke 60fps procedural 3D Animated Emojis (laughing with flying tears, ROFL, waterfall crying, sad teardrop, angry steam, shocked, glinting cool sunglasses, and beating heart-eyes), instant victory podium once human wins against AI bots, and upgraded human-like tactical AI engine."
 }

@@ -272,4 +272,52 @@ class LudoKingRulesTest {
         assertEquals(EventType.MOVED, afterMove.lastEvent.type)
         assertEquals(greenRelAtAbs49, afterMove.players[1].tokens[0]) // Green NOT cut!
     }
+
+    @Test
+    fun finishRemainingByProgressEndsMatchImmediatelyWithFairBotOrder() {
+        val engine = GameEngine(RuleSet.standardLudo())
+        val base = engine.newGame(
+            listOf(PlayerColor.RED, PlayerColor.GREEN, PlayerColor.YELLOW, PlayerColor.BLUE),
+            listOf("Human", "Bot 1", "Bot 2", "Bot 3"),
+        )
+        // Human (0) has 3 tokens at FINISH and 1 at 54; Bot 2 has 2 tokens at FINISH; Bot 1 has 1 at FINISH; Bot 3 is still in YARD.
+        val stateBeforeHumanWin = base.copy(
+            players = base.players.toMutableList().also {
+                it[0] = it[0].copy(tokens = listOf(54, Board.FINISH, Board.FINISH, Board.FINISH))
+                it[1] = it[1].copy(tokens = listOf(Board.FINISH, 10, Board.YARD, Board.YARD))
+                it[2] = it[2].copy(tokens = listOf(Board.FINISH, Board.FINISH, 25, Board.YARD))
+                it[3] = it[3].copy(tokens = List(4) { Board.YARD })
+            },
+        )
+        val humanJustFinished = engine.move(engine.roll(stateBeforeHumanWin, 2), MoveChoice(0, 0))
+        assertEquals(listOf(0), humanJustFinished.ranking)
+        val concluded = engine.finishRemainingByProgress(humanJustFinished)
+        assertEquals(Phase.OVER, concluded.phase)
+        assertEquals(EventType.GAME_OVER, concluded.lastEvent.type)
+        assertEquals(listOf(0, 2, 1, 3), concluded.ranking)
+    }
+
+    @Test
+    fun hardAiRescuesThreatenedRunnerIntoHomeColumnOverInnerHomeNudge() {
+        val engine = GameEngine(RuleSet.standardLudo())
+        val base = engine.newGame(
+            listOf(PlayerColor.RED, PlayerColor.GREEN),
+            listOf("Red AI", "Green Human"),
+        )
+        // Red AI (0) has token 0 already safe inside Home Column at 51, and token 1 exposed at 48 (abs 48)
+        // with Green Human sitting 3 steps behind at abs 45 (rel 32 for Green: (13+32)%52 = 45).
+        // On a roll of 4: token 0 would nudge 51->55 (pointless inner nudge), while token 1 escapes 48->52 (safe Home Column!).
+        val greenRelAtAbs45 = (45 - PlayerColor.GREEN.startIndex + Board.TRACK_LENGTH) % Board.TRACK_LENGTH
+        val tacticalState = engine.roll(
+            base.copy(
+                players = base.players.toMutableList().also {
+                    it[0] = it[0].copy(tokens = listOf(51, 48, Board.YARD, Board.YARD))
+                    it[1] = it[1].copy(tokens = listOf(greenRelAtAbs45, Board.YARD, Board.YARD, Board.YARD))
+                },
+            ),
+            4,
+        )
+        val chosen = Ai.chooseMove(engine, tacticalState, AiDifficulty.HARD)
+        assertEquals(MoveChoice(0, 1), chosen)
+    }
 }

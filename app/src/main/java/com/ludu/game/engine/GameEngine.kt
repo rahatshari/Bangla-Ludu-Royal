@@ -410,8 +410,39 @@ class GameEngine(
             phase = Phase.OVER,
             ranking = finalRanking,
             movable = emptyList(),
+            pendingDice = emptyList(),
+            activeDieIndex = 0,
             version = state.version + 1,
             lastEvent = GameEvent(
+                type = EventType.GAME_OVER,
+                player = finalRanking.firstOrNull() ?: state.current,
+            ),
+        )
+    }
+
+    /**
+     * Immediately concludes a match once all human seats have finished (leaving only AI bots),
+     * ranking the remaining AI seats fairly by finished tokens, board progress, captures, and score,
+     * while preserving [GameState.lastEvent] move metadata so the winning hop animation plays smoothly.
+     */
+    fun finishRemainingByProgress(state: GameState): GameState {
+        if (state.phase == Phase.OVER) return state
+        val unfinished = state.players.indices.filter { it !in state.ranking }
+        val sortedRemaining = unfinished.sortedWith(
+            compareByDescending<Int> { idx -> state.players[idx].tokens.count { it == Board.FINISH } }
+                .thenByDescending { idx -> state.players[idx].tokens.sumOf { if (it == Board.YARD) 0 else it + 1 } }
+                .thenByDescending { idx -> state.players[idx].captures }
+                .thenByDescending { idx -> state.players[idx].score },
+        )
+        val finalRanking = state.ranking + sortedRemaining
+        return state.copy(
+            phase = Phase.OVER,
+            ranking = finalRanking,
+            movable = emptyList(),
+            pendingDice = emptyList(),
+            activeDieIndex = 0,
+            version = state.version + 1,
+            lastEvent = state.lastEvent.copy(
                 type = EventType.GAME_OVER,
                 player = finalRanking.firstOrNull() ?: state.current,
             ),

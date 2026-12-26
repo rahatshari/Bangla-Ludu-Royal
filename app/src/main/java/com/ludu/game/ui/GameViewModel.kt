@@ -1201,7 +1201,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         chatBubbles[msg.senderColor] = bubble
         sfx.playChatPop()
         chatExpiryJobs[msg.senderColor]?.cancel()
-        val displayMs = if (msg.text.isNotBlank()) 4500L else 3200L
+        val displayMs = if (msg.text.isNotBlank()) 4500L else 3800L
         chatExpiryJobs[msg.senderColor] = viewModelScope.launch {
             delay(displayMs)
             if (chatBubbles[msg.senderColor]?.id == bubble.id) {
@@ -1231,7 +1231,17 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         setState(next)
     }
 
-    private fun setState(s: GameState) {
+    private fun setState(rawState: GameState) {
+        val shouldAutoFinishBots = rawState.phase != Phase.OVER &&
+            mode != Mode.CLIENT &&
+            !rules.teamPlay &&
+            gameSeats.any { it.type == SeatType.AI } &&
+            gameSeats.any { it.type != SeatType.AI } &&
+            rawState.players.indices.none { idx ->
+                idx !in rawState.ranking && gameSeats.getOrNull(idx)?.type != SeatType.AI
+            }
+        val s = if (shouldAutoFinishBots) engine.finishRemainingByProgress(rawState) else rawState
+
         val prevRollId = game?.rollId ?: 0
         val prevVersion = game?.version ?: -1
         game = s
@@ -1267,6 +1277,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 sfxJob = viewModelScope.launch {
                     delay(170L)
                     sfx.playThreeSixes()
+                    maybeTriggerAiReaction(s)
                 }
             }
             EventType.RELEASED,
@@ -1301,6 +1312,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                         }
                         ev.type == EventType.REACHED_HOME || ev.type == EventType.PLAYER_FINISHED -> {
                             sfx.playHomeReach()
+                            maybeTriggerAiReaction(s)
                         }
                     }
                 }
@@ -1310,15 +1322,33 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun maybeTriggerAiReaction(s: GameState) {
-        if (mode != Mode.LOCAL) return
+        if (mode == Mode.CLIENT) return
         val ev = s.lastEvent
-        if ((ev.type == EventType.CAPTURED || ev.capturedTokens.isNotEmpty()) && ev.player >= 0) {
-            val actorSeat = gameSeats.getOrNull(ev.player)
-            val victimSeat = gameSeats.getOrNull(ev.victim)
-            if (actorSeat?.type == SeatType.AI) {
-                showChatBubble(Msg.Chat(actorSeat.color, actorSeat.name, "🔥", ""))
-            } else if (victimSeat?.type == SeatType.AI) {
-                showChatBubble(Msg.Chat(victimSeat.color, victimSeat.name, "😱", ""))
+        val rng = kotlin.random.Random.Default
+        val actorSeat = if (ev.player >= 0) gameSeats.getOrNull(ev.player) else null
+        val victimSeat = if (ev.victim >= 0) gameSeats.getOrNull(ev.victim) else null
+
+        when {
+            ev.type == EventType.CAPTURED || ev.capturedTokens.isNotEmpty() -> {
+                if (actorSeat?.type == SeatType.AI && rng.nextFloat() < 0.68f) {
+                    val reaction = listOf("😂", "😎", "🤣").random(rng)
+                    showChatBubble(Msg.Chat(actorSeat.color, actorSeat.name, reaction, ""))
+                } else if (victimSeat?.type == SeatType.AI && rng.nextFloat() < 0.78f) {
+                    val reaction = listOf("😭", "😱", "😡").random(rng)
+                    showChatBubble(Msg.Chat(victimSeat.color, victimSeat.name, reaction, ""))
+                }
+            }
+            ev.type == EventType.THREE_SIXES -> {
+                if (actorSeat?.type == SeatType.AI && rng.nextFloat() < 0.72f) {
+                    val reaction = if (rng.nextBoolean()) "😢" else "😡"
+                    showChatBubble(Msg.Chat(actorSeat.color, actorSeat.name, reaction, ""))
+                }
+            }
+            ev.type == EventType.REACHED_HOME -> {
+                if (actorSeat?.type == SeatType.AI && rng.nextFloat() < 0.42f) {
+                    val reaction = if (rng.nextBoolean()) "😍" else "😎"
+                    showChatBubble(Msg.Chat(actorSeat.color, actorSeat.name, reaction, ""))
+                }
             }
         }
     }
@@ -1522,13 +1552,34 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         val rollWaitMs = maxOf(ROLL_DELAY, prevAnimMs + 360L)
 
         if (seat.type == SeatType.AI) {
-            val baseDelay = if (justRolled) MOVE_DELAY else rollWaitMs
+            val rng = kotlin.random.Random.Default
+            val baseDelay = if (justRolled) {
+                val distinctChoices = s.movable.map { it.player to s.players[it.player].tokens[it.token] }.distinct().size
+                if (distinctChoices <= 1) {
+                    370L + rng.nextLong(0L, 75L)
+                } else {
+                    510L + (distinctChoices.coerceAtMost(4) * 65L) + rng.nextLong(0L, 105L)
+                }
+            } else {
+                rollWaitMs + rng.nextLong(0L, 90L)
+            }
             val waitMs = maxOf(baseDelay, disconnectGraceMs)
             autoJob = viewModelScope.launch {
                 delay(waitMs)
                 if (game?.version != version) return@launch
                 if (gameSeats.getOrNull(s.current)?.type != SeatType.AI) return@launch
-                if (s.phase == Phase.ROLL) applyRoll() else applyMove(Ai.chooseMove(engine, s, aiDifficulty))
+                if (s.phase == Phase.ROLL) {
+                    applyRoll()
+                } else {
+                    if (s.pendingDice.size > 1) {
+                        val bestDieIdx = Ai.chooseBestDieIndex(engine, s, aiDifficulty)
+                        if (bestDieIdx != s.activeDieIndex && bestDieIdx in s.pendingDice.indices) {
+                            applySelectPendingDie(bestDieIdx)
+                            return@launch
+                        }
+                    }
+                    applyMove(Ai.chooseMove(engine, s, aiDifficulty))
+                }
             }
         } else if (s.phase == Phase.MOVE && autoMove) {
             // Never auto-choose between own token and partner's token!

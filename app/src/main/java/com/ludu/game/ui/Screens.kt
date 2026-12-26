@@ -17,8 +17,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -3813,26 +3816,12 @@ fun GameScreen(
                     if (vm.mode != Mode.LOCAL && vm.transportKind == TransportKind.ONLINE) {
                         VoiceChatBar3D(vm = vm, onRequestJoin = onRequestVoiceJoin, compact = true)
                     }
-                    if (vm.rules.stackedDiceRoll) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .height(42.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (state.pendingDice.isNotEmpty() && state.phase != Phase.OVER) {
-                                StackedDiceQueueBanner(
-                                    pendingDice = state.pendingDice,
-                                    activeDieIndex = state.activeDieIndex,
-                                    isMovePhase = state.phase == Phase.MOVE,
-                                    interactive = vm.isMyTurn,
-                                    bengaliDigits = bengaliDigits,
-                                    onSelectDie = vm::onSelectPendingDie,
-                                )
-                            }
-                        }
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(top = if (vm.rules.stackedDiceRoll) 46.dp else 0.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         CourtDicePod3D(
                             courtColor = PlayerColor.RED,
                             isRightSide = false,
@@ -3858,7 +3847,12 @@ fun GameScreen(
                             modifier = Modifier.weight(1f),
                         )
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = if (vm.rules.stackedDiceRoll) 46.dp else 0.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         CourtDicePod3D(
                             courtColor = PlayerColor.BLUE,
                             isRightSide = false,
@@ -3888,7 +3882,8 @@ fun GameScreen(
             }
         } else {
             val baseReserved = if (isCompact) 172.dp else 198.dp
-            val reservedVertical = baseReserved + if (vm.rules.stackedDiceRoll) 46.dp else 0.dp
+            val trayClearance = if (vm.rules.stackedDiceRoll) (if (isCompact) 48.dp else 54.dp) else 0.dp
+            val reservedVertical = baseReserved + trayClearance * 2
             val boardSide = minOf(
                 maxWidth - 2.dp,
                 (maxHeight - reservedVertical).coerceAtLeast(200.dp),
@@ -3925,7 +3920,9 @@ fun GameScreen(
                 val bottomRightColor = courtColorAtCorner(ScreenCorner.BOTTOM_RIGHT, viewQuarterTurns)
 
                 Column(
-                    Modifier.fillMaxWidth(),
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = trayClearance),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -4004,27 +4001,7 @@ fun GameScreen(
                     }
                 }
 
-                if (vm.rules.stackedDiceRoll) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(46.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (state.pendingDice.isNotEmpty() && state.phase != Phase.OVER) {
-                            StackedDiceQueueBanner(
-                                pendingDice = state.pendingDice,
-                                activeDieIndex = state.activeDieIndex,
-                                isMovePhase = state.phase == Phase.MOVE,
-                                interactive = vm.isMyTurn,
-                                bengaliDigits = bengaliDigits,
-                                onSelectDie = vm::onSelectPendingDie,
-                            )
-                        }
-                    }
-                } else {
-                    Spacer(Modifier.height(2.dp))
-                }
+                Spacer(Modifier.height(2.dp))
             }
         }
     }
@@ -4386,6 +4363,13 @@ private fun CourtDicePod3D(
         }
     }
 
+    val showPlayerDiceTray = vm.rules.stackedDiceRoll &&
+        isCurrent &&
+        state.phase != Phase.OVER &&
+        state.pendingDice.isNotEmpty() &&
+        (state.pendingDice.size > 1 || state.phase == Phase.ROLL || state.lastEvent.type != EventType.ROLLED)
+    val trayTotalHeight = if (compact) 45.dp else 50.dp
+
     Box(modifier) {
         Row(
             Modifier
@@ -4411,6 +4395,33 @@ private fun CourtDicePod3D(
         }
 
         AnimatedVisibility(
+            visible = showPlayerDiceTray,
+            enter = scaleIn(
+                initialScale = 0.55f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+            ) + fadeIn(tween(150)),
+            exit = scaleOut(targetScale = 0.65f, animationSpec = tween(140)) + fadeOut(tween(140)),
+            modifier = Modifier
+                .align(if (isTopRow) Alignment.TopCenter else Alignment.BottomCenter)
+                .offset(y = if (isTopRow) -(trayTotalHeight + 2.dp) else (trayTotalHeight + 2.dp)),
+        ) {
+            LudoStarPlayerDiceTray(
+                pendingDice = state.pendingDice,
+                activeDieIndex = state.activeDieIndex,
+                isMovePhase = state.phase == Phase.MOVE,
+                isTopRow = isTopRow,
+                interactive = vm.isMyTurn,
+                compact = compact,
+                trayTotalHeight = trayTotalHeight,
+                onSelectDie = vm::onSelectPendingDie,
+            )
+        }
+
+        val bubbleOffset = if (showPlayerDiceTray) (trayTotalHeight + 62.dp) else 64.dp
+        AnimatedVisibility(
             visible = bubble != null,
             enter = scaleIn(
                 initialScale = 0.35f,
@@ -4422,99 +4433,109 @@ private fun CourtDicePod3D(
             exit = scaleOut(targetScale = 0.65f, animationSpec = tween(180)) + fadeOut(tween(180)),
             modifier = Modifier
                 .align(if (isTopRow) Alignment.TopCenter else Alignment.BottomCenter)
-                .offset(y = if (isTopRow) (-58).dp else 58.dp),
+                .offset(y = if (isTopRow) -bubbleOffset else bubbleOffset),
         ) {
             if (bubble != null) {
-                val emojiAnim = rememberInfiniteTransition(label = "emojiReactionAnim")
-                val emojiScale by emojiAnim.animateFloat(
-                    initialValue = 0.92f,
-                    targetValue = 1.16f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(480, easing = FastOutSlowInEasing),
-                        repeatMode = RepeatMode.Reverse,
-                    ),
-                    label = "emojiScale",
-                )
-                val emojiWiggle by emojiAnim.animateFloat(
-                    initialValue = -10f,
-                    targetValue = 10f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(380, easing = FastOutSlowInEasing),
-                        repeatMode = RepeatMode.Reverse,
-                    ),
-                    label = "emojiWiggle",
-                )
-                val floatY by emojiAnim.animateFloat(
-                    initialValue = -3f,
-                    targetValue = 3f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(560, easing = FastOutSlowInEasing),
-                        repeatMode = RepeatMode.Reverse,
-                    ),
-                    label = "emojiFloatY",
-                )
-
-                if (bubble.text.isEmpty()) {
-                    // Big lively animated emoji badge floating in open space above/below player's name
-                    Box(
-                        modifier = Modifier
-                            .graphicsLayer { translationY = floatY }
-                            .size(52.dp)
-                            .shadow(10.dp, CircleShape)
-                            .clip(CircleShape)
-                            .background(
-                                Brush.radialGradient(
-                                    listOf(Color(0xFF155E75), Color(0xFF0A2E38), Color(0xFF06181F)),
-                                ),
-                            )
-                            .border(2.2.dp, LudoColors.GoldLight, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = bubble.emoji,
-                            fontSize = 30.sp,
-                            modifier = Modifier.graphicsLayer {
-                                scaleX = emojiScale
-                                scaleY = emojiScale
-                                rotationZ = emojiWiggle
-                            },
-                        )
-                    }
+                val kind3D = Emoji3DKind.fromEmoji(bubble.emoji)
+                if (bubble.text.isEmpty() && kind3D != null) {
+                    // Authentic 60fps 3D Animated Emoji floating above/below player's name
+                    Animated3DEmoji(
+                        kind = kind3D,
+                        size = if (compact) 58.dp else 66.dp,
+                    )
                 } else {
-                    // Crisp floating speech pill for quick phrases & Online typed chat messages
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = Color(0xFFFFFBEB),
-                        border = BorderStroke(2.dp, LudoColors.Gold),
-                        shadowElevation = 9.dp,
-                        modifier = Modifier
-                            .graphicsLayer { translationY = floatY }
-                            .widthIn(max = 175.dp),
-                    ) {
-                        Row(
-                            Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    val emojiAnim = rememberInfiniteTransition(label = "emojiReactionAnim")
+                    val emojiScale by emojiAnim.animateFloat(
+                        initialValue = 0.92f,
+                        targetValue = 1.16f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(480, easing = FastOutSlowInEasing),
+                            repeatMode = RepeatMode.Reverse,
+                        ),
+                        label = "emojiScale",
+                    )
+                    val emojiWiggle by emojiAnim.animateFloat(
+                        initialValue = -10f,
+                        targetValue = 10f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(380, easing = FastOutSlowInEasing),
+                            repeatMode = RepeatMode.Reverse,
+                        ),
+                        label = "emojiWiggle",
+                    )
+                    val floatY by emojiAnim.animateFloat(
+                        initialValue = -3f,
+                        targetValue = 3f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(560, easing = FastOutSlowInEasing),
+                            repeatMode = RepeatMode.Reverse,
+                        ),
+                        label = "emojiFloatY",
+                    )
+
+                    if (bubble.text.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .graphicsLayer { translationY = floatY }
+                                .size(52.dp)
+                                .shadow(10.dp, CircleShape)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.radialGradient(
+                                        listOf(Color(0xFF155E75), Color(0xFF0A2E38), Color(0xFF06181F)),
+                                    ),
+                                )
+                                .border(2.2.dp, LudoColors.GoldLight, CircleShape),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            if (bubble.emoji.isNotEmpty()) {
+                            Text(
+                                text = bubble.emoji,
+                                fontSize = 30.sp,
+                                modifier = Modifier.graphicsLayer {
+                                    scaleX = emojiScale
+                                    scaleY = emojiScale
+                                    rotationZ = emojiWiggle
+                                },
+                            )
+                        }
+                    } else {
+                        // Crisp floating speech pill for quick phrases & Online typed chat messages
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = Color(0xFFFFFBEB),
+                            border = BorderStroke(2.dp, LudoColors.Gold),
+                            shadowElevation = 9.dp,
+                            modifier = Modifier
+                                .graphicsLayer { translationY = floatY }
+                                .widthIn(max = 180.dp),
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (kind3D != null) {
+                                    Animated3DEmoji(kind = kind3D, size = 28.dp)
+                                } else if (bubble.emoji.isNotEmpty()) {
+                                    Text(
+                                        text = bubble.emoji,
+                                        fontSize = 18.sp,
+                                        modifier = Modifier.graphicsLayer {
+                                            scaleX = emojiScale
+                                            scaleY = emojiScale
+                                            rotationZ = emojiWiggle * 0.7f
+                                        },
+                                    )
+                                }
                                 Text(
-                                    text = bubble.emoji,
-                                    fontSize = 18.sp,
-                                    modifier = Modifier.graphicsLayer {
-                                        scaleX = emojiScale
-                                        scaleY = emojiScale
-                                        rotationZ = emojiWiggle * 0.7f
-                                    },
+                                    text = bubble.text,
+                                    color = Color(0xFF0F172A),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            Text(
-                                text = bubble.text,
-                                color = Color(0xFF0F172A),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
                         }
                     }
                 }
@@ -4586,11 +4607,11 @@ private fun QuickChat3DDialog(
     onSend: (emoji: String, text: String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val emojis = listOf("😂", "🔥", "👏", "😱", "😎", "🎯", "🤝", "🎉")
+    val emojis3D = Emoji3DKind.pickerOrder
     val phrases = buildList {
         if (teamPlay) add("🤝" to stringResource(R.string.chat_partner_move))
         add("⏳" to stringResource(R.string.chat_hurry))
-        add("🔥" to stringResource(R.string.chat_nice))
+        add("😍" to stringResource(R.string.chat_nice))
         add("😱" to stringResource(R.string.chat_oh_no))
         add("😎" to stringResource(R.string.chat_gg))
         if (teamPlay) add("🙏" to stringResource(R.string.chat_thanks))
@@ -4622,23 +4643,33 @@ private fun QuickChat3DDialog(
                 }
             }
             Spacer(Modifier.height(10.dp))
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Column(
+                Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                emojis.forEach { em ->
-                    Box(
-                        Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF061336))
-                            .border(1.5.dp, LudoColors.Gold, CircleShape)
-                            .clickable { onSend(em, "") },
-                        contentAlignment = Alignment.Center,
+                emojis3D.chunked(4).forEach { rowKinds ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(em, fontSize = 22.sp)
+                        rowKinds.forEach { kind ->
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .height(58.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(
+                                        Brush.radialGradient(
+                                            listOf(Color(0xFF114656), Color(0xFF061A22)),
+                                        ),
+                                    )
+                                    .border(1.5.dp, LudoColors.Gold.copy(alpha = 0.85f), RoundedCornerShape(16.dp))
+                                    .clickable { onSend(kind.code, "") },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Animated3DEmoji(kind = kind, size = 48.dp)
+                            }
+                        }
                     }
                 }
             }
@@ -4759,77 +4790,257 @@ private fun OfflinePlayersBoardBanner(
     }
 }
 
+private val miniDiePips: Map<Int, List<Offset>> = mapOf(
+    1 to listOf(Offset(0.50f, 0.50f)),
+    2 to listOf(Offset(0.28f, 0.28f), Offset(0.72f, 0.72f)),
+    3 to listOf(Offset(0.27f, 0.27f), Offset(0.50f, 0.50f), Offset(0.73f, 0.73f)),
+    4 to listOf(Offset(0.28f, 0.28f), Offset(0.72f, 0.28f), Offset(0.28f, 0.72f), Offset(0.72f, 0.72f)),
+    5 to listOf(Offset(0.28f, 0.28f), Offset(0.72f, 0.28f), Offset(0.50f, 0.50f), Offset(0.28f, 0.72f), Offset(0.72f, 0.72f)),
+    6 to listOf(
+        Offset(0.28f, 0.23f),
+        Offset(0.72f, 0.23f),
+        Offset(0.28f, 0.50f),
+        Offset(0.72f, 0.50f),
+        Offset(0.28f, 0.77f),
+        Offset(0.72f, 0.77f),
+    ),
+)
+
+/**
+ * Ludo Star-style per-player floating mini 3D dice capsule tray (exclusively for Custom Team Ludo 2v2 stacked rolls).
+ * Attaches directly above top-row pods (with downward golden pointer) and below bottom-row pods (with upward golden pointer).
+ */
 @Composable
-private fun StackedDiceQueueBanner(
+private fun LudoStarPlayerDiceTray(
     pendingDice: List<Int>,
     activeDieIndex: Int,
     isMovePhase: Boolean,
+    isTopRow: Boolean,
     interactive: Boolean,
-    bengaliDigits: Boolean,
+    compact: Boolean,
+    trayTotalHeight: Dp,
     onSelectDie: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = modifier
-            .shadow(10.dp, RoundedCornerShape(16.dp))
-            .clip(RoundedCornerShape(16.dp))
-            .background(Brush.horizontalGradient(listOf(Color(0xEE0B3540), Color(0xEE061E26))))
-            .border(1.8.dp, LudoColors.GoldLight, RoundedCornerShape(16.dp))
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Text(
-            text = stringResource(R.string.stacked_dice_queue_label),
-            color = Color(0xFFFEF08A),
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.ExtraBold,
-        )
-        pendingDice.forEachIndexed { idx, die ->
-            val isSelected = isMovePhase && idx == activeDieIndex
-            val dieGlyph = when (die) {
-                1 -> "⚀"
-                2 -> "⚁"
-                3 -> "⚂"
-                4 -> "⚃"
-                5 -> "⚄"
-                else -> "⚅"
+    val pointerHeight = 7.dp
+    val capsuleHeight = (trayTotalHeight - pointerHeight).coerceAtLeast(34.dp)
+    val dieSize = if (compact) 26.dp else 30.dp
+    val capsuleShape = RoundedCornerShape(14.dp)
+    val goldBorderBrush = Brush.verticalGradient(
+        listOf(Color(0xFFFEF08A), LudoColors.Gold, Color(0xFFD97706)),
+    )
+
+    @Composable
+    fun TrayPointer(pointsDown: Boolean) {
+        Canvas(Modifier.size(width = 14.dp, height = pointerHeight)) {
+            val w = size.width
+            val h = size.height
+            val tri = Path().apply {
+                if (pointsDown) {
+                    moveTo(0f, 0f)
+                    lineTo(w, 0f)
+                    lineTo(w * 0.5f, h)
+                } else {
+                    moveTo(0f, h)
+                    lineTo(w * 0.5f, 0f)
+                    lineTo(w, h)
+                }
+                close()
             }
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(
-                        if (isSelected) {
-                            Brush.verticalGradient(listOf(Color(0xFFFDE047), Color(0xFFD97706)))
-                        } else {
-                            Brush.verticalGradient(listOf(Color(0xFF134E4A), Color(0xFF0A2E38)))
-                        },
-                    )
-                    .border(
-                        width = if (isSelected) 1.8.dp else 1.dp,
-                        color = if (isSelected) Color.White else LudoColors.Gold.copy(alpha = 0.55f),
-                        shape = RoundedCornerShape(10.dp),
-                    )
-                    .clickable(enabled = isMovePhase && interactive) { onSelectDie(idx) }
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "$dieGlyph ${die.formatLocalized(bengaliDigits)}",
-                    color = if (isSelected) Color(0xFF451A03) else Color.White,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.ExtraBold,
+            drawPath(
+                path = tri,
+                color = if (pointsDown) Color(0xF2051A22) else Color(0xF20B2F3B),
+            )
+            val strokePx = 1.8.dp.toPx()
+            if (pointsDown) {
+                drawLine(LudoColors.Gold, Offset(0f, 0f), Offset(w * 0.5f, h), strokeWidth = strokePx, cap = StrokeCap.Round)
+                drawLine(LudoColors.Gold, Offset(w * 0.5f, h), Offset(w, 0f), strokeWidth = strokePx, cap = StrokeCap.Round)
+            } else {
+                drawLine(Color(0xFFFEF08A), Offset(0f, h), Offset(w * 0.5f, 0f), strokeWidth = strokePx, cap = StrokeCap.Round)
+                drawLine(Color(0xFFFEF08A), Offset(w * 0.5f, 0f), Offset(w, h), strokeWidth = strokePx, cap = StrokeCap.Round)
+            }
+        }
+    }
+
+    Column(
+        modifier = modifier.height(trayTotalHeight),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (!isTopRow) {
+            TrayPointer(pointsDown = false)
+        }
+        Row(
+            modifier = Modifier
+                .height(capsuleHeight)
+                .shadow(10.dp, capsuleShape)
+                .clip(capsuleShape)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color(0xF50B2F3B), Color(0xF5051A22)),
+                    ),
+                )
+                .border(1.8.dp, goldBorderBrush, capsuleShape)
+                .padding(horizontal = if (compact) 8.dp else 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
+        ) {
+            pendingDice.forEachIndexed { idx, die ->
+                Mini3DQueuedDie(
+                    value = die,
+                    isSelected = isMovePhase && idx == activeDieIndex,
+                    enabled = isMovePhase && interactive,
+                    size = dieSize,
+                    onClick = { onSelectDie(idx) },
+                )
+            }
+            if (!isMovePhase) {
+                Mini3DPendingRollSlot(size = dieSize)
+            }
+        }
+        if (isTopRow) {
+            TrayPointer(pointsDown = true)
+        }
+    }
+}
+
+@Composable
+private fun Mini3DQueuedDie(
+    value: Int,
+    isSelected: Boolean,
+    enabled: Boolean,
+    size: Dp,
+    onClick: () -> Unit,
+) {
+    val safeVal = value.coerceIn(1, 6)
+    val pulseAnim = rememberInfiniteTransition(label = "miniDieGlow")
+    val glowAlpha by pulseAnim.animateFloat(
+        initialValue = 0.55f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(560, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "miniDieGlowAlpha",
+    )
+
+    Box(
+        modifier = Modifier
+            .size(size)
+            .graphicsLayer {
+                val sc = if (isSelected) 1.10f else 0.96f
+                scaleX = sc
+                scaleY = sc
+                translationY = if (isSelected) -1.5.dp.toPx() else 0f
+            }
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val w = this.size.width
+            val h = this.size.height
+            val cr = CornerRadius(w * 0.24f, h * 0.24f)
+            val lipH = h * 0.08f
+
+            // 1. 3D bottom bevel lip
+            drawRoundRect(
+                color = if (isSelected) Color(0xFFB45309) else Color(0xFF94A3B8),
+                topLeft = Offset(0f, lipH),
+                size = Size(w, h - lipH),
+                cornerRadius = cr,
+            )
+
+            // 2. Glossy white 3D die face
+            val faceH = h - lipH
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    colors = if (isSelected) {
+                        listOf(Color(0xFFFFFFFF), Color(0xFFFFFBEB), Color(0xFFFEF3C7))
+                    } else {
+                        listOf(Color(0xFFFFFFFF), Color(0xFFF1F5F9), Color(0xFFCBD5E1))
+                    },
+                ),
+                topLeft = Offset.Zero,
+                size = Size(w, faceH),
+                cornerRadius = cr,
+            )
+
+            // 3. Crisp pips (Crimson red for 1 & 6, deep slate-black for 2..5 — Ludo Star style)
+            val pipColor = if (safeVal == 1 || safeVal == 6) Color(0xFFDC2626) else Color(0xFF0F172A)
+            val pipR = if (safeVal == 1) w * 0.145f else w * 0.095f
+            val coords = miniDiePips[safeVal] ?: miniDiePips.getValue(6)
+            for (pt in coords) {
+                val center = Offset(w * pt.x, faceH * pt.y)
+                drawCircle(color = pipColor, radius = pipR, center = center)
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.35f),
+                    radius = pipR * 0.34f,
+                    center = Offset(center.x - pipR * 0.26f, center.y - pipR * 0.26f),
+                )
+            }
+
+            // 4. Active golden selection glow border (when selected to move)
+            if (isSelected) {
+                val strokeW = 2.1.dp.toPx()
+                drawRoundRect(
+                    color = Color(0xFFFDE047).copy(alpha = glowAlpha),
+                    topLeft = Offset(strokeW * 0.5f, strokeW * 0.5f),
+                    size = Size(w - strokeW, h - strokeW),
+                    cornerRadius = cr,
+                    style = Stroke(width = strokeW),
                 )
             }
         }
-        if (!isMovePhase) {
-            Text(
-                text = stringResource(R.string.stacked_dice_roll_again),
-                color = Color(0xFF4ADE80),
-                fontSize = 11.sp,
-                fontWeight = FontWeight.ExtraBold,
-            )
-        }
+    }
+}
+
+@Composable
+private fun Mini3DPendingRollSlot(size: Dp) {
+    val pulse = rememberInfiniteTransition(label = "nextRollSlot")
+    val alpha by pulse.animateFloat(
+        initialValue = 0.38f,
+        targetValue = 0.95f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(520, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "nextRollSlotAlpha",
+    )
+    Canvas(Modifier.size(size * 0.88f)) {
+        val w = this.size.width
+        val h = this.size.height
+        val cr = CornerRadius(w * 0.24f, h * 0.24f)
+        val strokePx = 1.6.dp.toPx()
+        val dash = PathEffect.dashPathEffect(floatArrayOf(w * 0.22f, w * 0.14f), 0f)
+        drawRoundRect(
+            color = Color(0xFF0F766E).copy(alpha = 0.32f * alpha),
+            size = Size(w, h),
+            cornerRadius = cr,
+        )
+        drawRoundRect(
+            color = Color(0xFFFDE047).copy(alpha = alpha),
+            topLeft = Offset(strokePx * 0.5f, strokePx * 0.5f),
+            size = Size(w - strokePx, h - strokePx),
+            cornerRadius = cr,
+            style = Stroke(width = strokePx, pathEffect = dash),
+        )
+        val arm = w * 0.18f
+        val cx = w * 0.5f
+        val cy = h * 0.5f
+        drawLine(
+            color = Color(0xFFFEF08A).copy(alpha = alpha),
+            start = Offset(cx - arm, cy),
+            end = Offset(cx + arm, cy),
+            strokeWidth = strokePx,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = Color(0xFFFEF08A).copy(alpha = alpha),
+            start = Offset(cx, cy - arm),
+            end = Offset(cx, cy + arm),
+            strokeWidth = strokePx,
+            cap = StrokeCap.Round,
+        )
     }
 }
 
