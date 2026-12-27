@@ -75,9 +75,12 @@ data class ReconnectTarget(
     val clientId: String = "",
     val reconnectToken: String,
     val expiresAtEpochMs: Long = 0L,
+    val onlineRoomCode: String = "",
 ) {
+    val isOnline: Boolean get() = onlineRoomCode.isNotEmpty()
+
     override fun toString(): String =
-        "ReconnectTarget(roomId=$roomId, host=$host, port=$port, clientId=$clientId, expiresAtEpochMs=$expiresAtEpochMs, pin=****, reconnectToken=****)"
+        "ReconnectTarget(roomId=$roomId, host=$host, port=$port, onlineRoomCode=$onlineRoomCode, clientId=$clientId, expiresAtEpochMs=$expiresAtEpochMs, pin=****, reconnectToken=****)"
 }
 
 data class ConnectedClientUi(
@@ -387,8 +390,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     var isResyncingNetwork by mutableStateOf(false); private set
     private var onlineReconnectToken: String = ""
     private var onlineAutoReconnectJob: Job? = null
+    private var realtimePingJob: Job? = null
     private var optimisticRollTimeoutJob: Job? = null
-    private var lastClientActionSentMs: Long = 0L
     private var suppressNextRollSfxForRollId: Boolean = false
     private var pendingOptimisticBaseVersion: Int = -1
     private var pendingOptimisticUntilMs: Long = 0L
@@ -417,7 +420,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                             clientId = loadedClient.clientId,
                             reconnectToken = loadedClient.reconnectToken,
                             expiresAtEpochMs = loadedClient.expiresAtEpochMs,
+                            onlineRoomCode = loadedClient.onlineRoomCode,
                         )
+                        if (loadedClient.onlineRoomCode.isNotEmpty()) {
+                            onlineReconnectToken = loadedClient.reconnectToken
+                        }
                     }
                     if (loadedHost != null && recoverableHostSession == null) {
                         recoverableHostSession = loadedHost
@@ -462,11 +469,18 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun goHome() {
-        val keepReconnect = screen == Screen.JOIN
+        val canRejoinActiveClientMatch = mode == Mode.CLIENT &&
+            game != null &&
+            game?.phase != Phase.OVER &&
+            !hostSentBye &&
+            !clientRejectedOrKicked &&
+            reconnectTarget != null
+        val keepReconnect = screen == Screen.JOIN || screen == Screen.ONLINE_HUB || canRejoinActiveClientMatch
         leave(preserveReconnect = keepReconnect, wipeDiskSession = !keepReconnect)
     }
 
     fun dismissReconnectTarget() {
+        onlineReconnectToken = ""
         clearClientReconnectState()
     }
 
@@ -476,6 +490,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearLocalSessionAndMatchData() {
         discardSavedMatch()
+        onlineReconnectToken = ""
         clearClientReconnectState()
         clearHostRecoveryState()
         status = Status(R.string.local_data_cleared)
@@ -497,6 +512,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             reconnectToken = target.reconnectToken,
             expiresAtEpochMs = expiry,
             savedAtEpochMs = now,
+            onlineRoomCode = target.onlineRoomCode,
         )
         viewModelScope.launch(Dispatchers.IO) {
             persistenceMutex.withLock {
@@ -547,6 +563,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         if (inForeground) {
             apkUpdater.onAppResumed()
             startOnlinePresence()
+            if (mode != Mode.LOCAL && (transportKind == TransportKind.ONLINE || transportKind == TransportKind.WIFI)) {
+                startRealtimePingLoop()
+            }
             if (screen == Screen.JOIN && transportKind == TransportKind.BLUETOOTH) {
                 refreshBtEnvironmentState()
             }
@@ -1151,7 +1170,6 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         if (mode == Mode.CLIENT) {
             if (optimisticRollingColor != null) return
             optimisticRollingColor = g.currentPlayer.color
-            lastClientActionSentMs = System.currentTimeMillis()
             suppressNextRollSfxForRollId = true
             sfx.playDiceRoll()
             optimisticRollTimeoutJob?.cancel()
@@ -1171,7 +1189,6 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         if (!isMyTurn || g.phase != Phase.MOVE || choice !in g.movable) return
         if (mode == Mode.CLIENT) {
             val now = System.currentTimeMillis()
-            lastClientActionSentMs = now
             pendingOptimisticBaseVersion = g.version
             pendingOptimisticUntilMs = now + 2_600L
             val predicted = engine.move(g, choice)
@@ -1189,7 +1206,6 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         if (!isMyTurn || g.phase != Phase.MOVE || index !in g.pendingDice.indices) return
         if (mode == Mode.CLIENT) {
             val now = System.currentTimeMillis()
-            lastClientActionSentMs = now
             val predicted = engine.selectPendingDie(g, index)
             if (predicted !== g) {
                 pendingOptimisticBaseVersion = g.version
@@ -1424,11 +1440,12 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Atomically persists encrypted Wi-Fi Host recovery state off the Main Thread (Phase 4 Section 3).
+     * Atomically persists encrypted Wi-Fi & Online Host recovery state off the Main Thread (Phase 4 Section 3).
      * Automatically wipes the snapshot when the match concludes ([Phase.OVER]).
      */
     private fun persistHostSessionIfNeeded(s: GameState) {
-        if (mode != Mode.HOST || transportKind != TransportKind.WIFI) return
+        if (mode != Mode.HOST || (transportKind != TransportKind.WIFI && transportKind != TransportKind.ONLINE)) return
+        if (transportKind == TransportKind.ONLINE && onlineRoomCode.isEmpty()) return
         if (s.phase == Phase.OVER) {
             clearHostRecoveryState()
             return
@@ -1442,6 +1459,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             gameState = s,
             savedAtEpochMs = now,
             expiresAtEpochMs = now + SecureSessionStore.HOST_SNAPSHOT_TTL_MS,
+            onlineRoomCode = if (transportKind == TransportKind.ONLINE) onlineRoomCode else "",
         )
         recoverableHostSession = null
         viewModelScope.launch(Dispatchers.IO) {
@@ -1709,17 +1727,21 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         hostInfo = ""
         networkPingMs = 0L
         isResyncingNetwork = false
+        if (kind == TransportKind.ONLINE) {
+            Online.resetPingMetrics()
+        }
         if (kind == TransportKind.WIFI || kind == TransportKind.ONLINE) {
             startKeepaliveLoop()
+            startRealtimePingLoop()
         }
         launchHostAcceptLoop(kind, roomPin)
     }
 
     /**
-     * Restores an interrupted Wi-Fi hosted match after Android process death (Phase 4 Section 3).
+     * Restores an interrupted Wi-Fi or Online hosted match after Android process death (Phase 4 Section 3).
      * Guards against duplicate sessions via [activeHostRoomId], re-validates snapshot integrity,
-     * preserves the original 4-digit [roomPin] & client reconnection tokens, and temporarily
-     * places disconnected remote seats on AI grace standby until clients reconnect.
+     * preserves the original 4-digit [roomPin] / 5-digit [onlineRoomCode] & client reconnection tokens,
+     * and temporarily places disconnected remote seats on AI grace standby until clients reconnect.
      */
     fun restoreHostSession() {
         val snap = recoverableHostSession ?: return
@@ -1735,12 +1757,14 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
 
+        val isOnlineSnap = snap.onlineRoomCode.isNotEmpty()
         leave(preserveReconnect = false, wipeDiskSession = false)
         mode = Mode.HOST
         lobbyFlavor = LobbyFlavor.MULTIPLAYER
-        transportKind = TransportKind.WIFI
+        transportKind = if (isOnlineSnap) TransportKind.ONLINE else TransportKind.WIFI
         myClientId = HOST_ID
         roomPin = snap.registry.roomPin
+        onlineRoomCode = snap.onlineRoomCode
         sessionRegistry = HostSessionRegistry.fromSnapshot(snap.registry)
         activeHostRoomId = sessionRegistry.roomId
 
@@ -1775,17 +1799,41 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         undoController.clear()
         chatBubbles.clear()
         refreshConnectedPlayers()
-        hostInfo = ""
+        hostInfo = snap.onlineRoomCode
         screen = Screen.GAME
-        status = Status(R.string.host_recovered_status, roomPin)
+        status = if (isOnlineSnap) {
+            Online.resetPingMetrics()
+            Status(R.string.online_host_recovered_status, snap.onlineRoomCode)
+        } else {
+            Status(R.string.host_recovered_status, roomPin)
+        }
 
         startKeepaliveLoop()
-        launchHostAcceptLoop(TransportKind.WIFI, roomPin)
+        startRealtimePingLoop()
+        launchHostAcceptLoop(transportKind, roomPin, preferredOnlineCode = snap.onlineRoomCode)
         startTurnTimer()
         runAutomation(disconnectGraceMs = HOST_RECOVERY_GRACE_MS)
     }
 
-    private fun launchHostAcceptLoop(kind: TransportKind, pinForWifi: String) {
+    private fun refreshWifiHostPing() {
+        if (mode != Mode.HOST || transportKind != TransportKind.WIFI) return
+        val maxPeerRtt = links.asSequence()
+            .filter { !it.isClosed && it.lastRttMs > 0L }
+            .maxOfOrNull { it.lastRttMs } ?: 0L
+        if (maxPeerRtt > 0L) {
+            viewModelScope.launch(Dispatchers.Main.immediate) {
+                if (mode == Mode.HOST && transportKind == TransportKind.WIFI) {
+                    networkPingMs = maxPeerRtt
+                }
+            }
+        }
+    }
+
+    private fun launchHostAcceptLoop(
+        kind: TransportKind,
+        pinForWifi: String,
+        preferredOnlineCode: String = "",
+    ) {
         acceptJob?.cancel()
         acceptJob = viewModelScope.launch {
             val transport = try {
@@ -1793,7 +1841,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                     when (kind) {
                         TransportKind.WIFI -> Lan.Host(getApplication(), playerName, pinForWifi)
                         TransportKind.BLUETOOTH -> Bt.Host(getApplication())
-                        TransportKind.ONLINE -> Online.Host.create(playerName)
+                        TransportKind.ONLINE -> Online.Host.create(playerName, preferredOnlineCode)
                     }
                 }
             } catch (e: Exception) {
@@ -1805,9 +1853,13 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             hostInfo = transport.info
             if (kind == TransportKind.ONLINE) {
                 onlineRoomCode = transport.info
+                game?.let { persistHostSessionIfNeeded(it) }
             }
             while (isActive) {
                 val link = try { transport.accept() } catch (_: Exception) { break }
+                if (kind == TransportKind.WIFI) {
+                    link.onRttUpdated = { refreshWifiHostPing() }
+                }
                 links += link
                 link.startReading(viewModelScope, { onHostMessage(link, it) }, { onLinkClosed(link) })
             }
@@ -1859,9 +1911,63 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Balanced LAN & Online Ping/Pong keepalive, live RTT sampler, and dead-peer watchdog.
-     *  - Wi-Fi: 10s foreground / 20s background ping; 28s / 45s timeout.
-     *  - Online: ultra-light 14s foreground / 26s background ping (~25 bytes); 42s / 65s timeout.
+     * Real-time, low-overhead live network RTT sampler for [networkPingMs]:
+     *  - Online: measures true 1-RTT server latency directly against the active Firebase RTDB server
+     *    over warm Keep-Alive TLS sockets (reusing recent gameplay request timings or a 4-byte probe every 3s).
+     *  - Wi-Fi LAN: sends lightweight 24-byte TCP [Msg.Ping] every 2.5s in-game for instant LAN latency updates.
+     */
+    private fun startRealtimePingLoop() {
+        realtimePingJob?.cancel()
+        realtimePingJob = viewModelScope.launch {
+            var firstPass = true
+            while (isActive && mode != Mode.LOCAL && (transportKind == TransportKind.WIFI || transportKind == TransportKind.ONLINE)) {
+                if (!appInForeground) {
+                    delay(4_000L)
+                    continue
+                }
+                if (transportKind == TransportKind.ONLINE) {
+                    if (!isResyncingNetwork) {
+                        val rtt = Online.probeServerPingMs(onlineRoomCode)
+                        if (!isActive || mode == Mode.LOCAL || transportKind != TransportKind.ONLINE) break
+                        if (rtt > 0L) {
+                            networkPingMs = rtt
+                        } else if (rtt < 0L && networkPingMs > 0L) {
+                            networkPingMs = 999L
+                        }
+                    }
+                    firstPass = false
+                    val waitMs = if (screen == Screen.GAME) ONLINE_REALTIME_PING_GAME_MS else ONLINE_REALTIME_PING_LOBBY_MS
+                    delay(waitMs)
+                } else if (transportKind == TransportKind.WIFI) {
+                    if (firstPass) {
+                        firstPass = false
+                        delay(280L)
+                    }
+                    if (!isActive || mode == Mode.LOCAL || transportKind != TransportKind.WIFI) break
+                    if (mode == Mode.HOST) {
+                        val snapshot = links.toList()
+                        for (l in snapshot) {
+                            if (!l.isClosed && l.clientId.isNotEmpty()) {
+                                l.send(Msg.Ping(l.nowClockMs()))
+                            }
+                        }
+                    } else if (mode == Mode.CLIENT) {
+                        val l = clientLink
+                        if (l != null && !l.isClosed) {
+                            l.send(Msg.Ping(l.nowClockMs()))
+                        }
+                    }
+                    val waitMs = if (screen == Screen.GAME) WIFI_REALTIME_PING_GAME_MS else WIFI_REALTIME_PING_LOBBY_MS
+                    delay(waitMs)
+                }
+            }
+        }
+    }
+
+    /**
+     * Balanced LAN & Online Ping/Pong peer-liveness watchdog:
+     *  - Wi-Fi: 10s foreground / 20s background ping; 28s / 45s dead-peer timeout.
+     *  - Online: ultra-light 14s foreground / 26s background ping (~25 bytes); 42s / 65s dead-peer timeout.
      */
     private fun startKeepaliveLoop() {
         keepaliveJob?.cancel()
@@ -1877,7 +1983,6 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 delay(intervalMs)
                 if (!isActive || mode == Mode.LOCAL || (transportKind != TransportKind.WIFI && transportKind != TransportKind.ONLINE)) break
 
-                val now = System.currentTimeMillis()
                 val timeoutMs = when {
                     isOnline && appInForeground -> ONLINE_KEEPALIVE_FG_TIMEOUT_MS
                     isOnline -> ONLINE_KEEPALIVE_BG_TIMEOUT_MS
@@ -1887,21 +1992,21 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
                 if (mode == Mode.HOST) {
                     val snapshot = links.toList()
-                    var maxPeerRtt = 0L
                     for (l in snapshot) {
                         if (l.isClosed) continue
-                        if (l.lastRttMs > maxPeerRtt) maxPeerRtt = l.lastRttMs
+                        val now = l.nowClockMs()
                         if (now - l.lastSeenMs > timeoutMs) {
                             l.close(Link.REASON_TIMEOUT)
                         } else if (l.clientId.isNotEmpty()) {
                             l.send(Msg.Ping(now))
                         }
                     }
-                    if (maxPeerRtt > 0L) networkPingMs = maxPeerRtt
+                    if (!isOnline) refreshWifiHostPing()
                 } else if (mode == Mode.CLIENT) {
                     val l = clientLink ?: continue
                     if (l.isClosed) continue
-                    if (l.lastRttMs > 0L) networkPingMs = l.lastRttMs
+                    if (!isOnline && l.lastRttMs > 0L) networkPingMs = l.lastRttMs
+                    val now = l.nowClockMs()
                     if (now - l.lastSeenMs > timeoutMs) {
                         l.close(Link.REASON_TIMEOUT)
                     } else {
@@ -1919,7 +2024,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         }
         when (msg) {
             is Msg.Ping, is Msg.Pong -> {
-                if (link.lastRttMs > 0L) networkPingMs = link.lastRttMs
+                if (transportKind == TransportKind.WIFI && link.lastRttMs > 0L) {
+                    refreshWifiHostPing()
+                }
             }
             is Msg.Hello -> {
                 if (link.clientId.isNotEmpty()) return
@@ -2233,7 +2340,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         }
         val now = System.currentTimeMillis()
         val matchingToken = reconnectTarget?.takeIf {
-            (it.expiresAtEpochMs <= 0L || now <= it.expiresAtEpochMs) &&
+            !it.isOnline &&
+                (it.expiresAtEpochMs <= 0L || now <= it.expiresAtEpochMs) &&
                 ((it.host == cleanHost && it.port == port) || it.pin == pinToUse)
         }?.reconnectToken.orEmpty()
         pendingClientEndpoint = cleanHost to port
@@ -2248,8 +2356,16 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     fun reconnectToMatch() {
         val target = reconnectTarget ?: return
         if (target.expiresAtEpochMs > 0L && System.currentTimeMillis() > target.expiresAtEpochMs) {
+            onlineReconnectToken = ""
             clearClientReconnectState()
             status = Status(R.string.reject_token_expired)
+            return
+        }
+        if (target.isOnline) {
+            if (screen == Screen.HOME) {
+                screen = Screen.ONLINE_HUB
+            }
+            joinOnline(target.onlineRoomCode)
             return
         }
         transportKind = TransportKind.WIFI
@@ -2284,8 +2400,20 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         onlineAutoReconnectJob?.cancel()
         isResyncingNetwork = false
         pendingClientEndpoint = null
-        val tokenToReuse = if (onlineRoomCode == clean) onlineReconnectToken else ""
-        if (onlineRoomCode != clean) onlineReconnectToken = ""
+        val now = System.currentTimeMillis()
+        val persistedOnlineToken = reconnectTarget?.takeIf {
+            it.onlineRoomCode == clean && (it.expiresAtEpochMs <= 0L || now <= it.expiresAtEpochMs)
+        }?.reconnectToken.orEmpty()
+        val tokenToReuse = when {
+            onlineRoomCode == clean && onlineReconnectToken.isNotEmpty() -> onlineReconnectToken
+            persistedOnlineToken.isNotEmpty() -> persistedOnlineToken
+            else -> ""
+        }
+        if (reconnectTarget != null && reconnectTarget?.onlineRoomCode != clean) {
+            clearClientReconnectState()
+        }
+        onlineReconnectToken = tokenToReuse
+        Online.resetPingMetrics()
         transportKind = TransportKind.ONLINE
         onlineRoomCode = clean
         join(
@@ -2526,8 +2654,18 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             clientLink = link
             myClientId = ""
             seats = defaultSeats()
+            if (transportKind == TransportKind.WIFI) {
+                link.onRttUpdated = { rtt ->
+                    viewModelScope.launch(Dispatchers.Main.immediate) {
+                        if (mode == Mode.CLIENT && transportKind == TransportKind.WIFI) {
+                            networkPingMs = rtt
+                        }
+                    }
+                }
+            }
             if (transportKind == TransportKind.WIFI || transportKind == TransportKind.ONLINE) {
                 startKeepaliveLoop()
+                startRealtimePingLoop()
             }
             link.startReading(viewModelScope, { onClientMessage(it) }, { onClientClosed(link) })
             link.send(
@@ -2549,7 +2687,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         }
         when (msg) {
             is Msg.Ping, is Msg.Pong -> {
-                clientLink?.lastRttMs?.takeIf { it > 0L }?.let { networkPingMs = it }
+                if (transportKind == TransportKind.WIFI) {
+                    clientLink?.lastRttMs?.takeIf { it > 0L }?.let { networkPingMs = it }
+                }
             }
             is Msg.Welcome -> {
                 connecting = false
@@ -2560,6 +2700,25 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 onlineAutoReconnectJob = null
                 if (transportKind == TransportKind.ONLINE && msg.reconnectToken.isNotEmpty()) {
                     onlineReconnectToken = msg.reconnectToken
+                    if (onlineRoomCode.isNotEmpty()) {
+                        val expiry = if (msg.tokenExpiresAtMs > 0L) {
+                            msg.tokenExpiresAtMs
+                        } else {
+                            System.currentTimeMillis() + HostSessionRegistry.DEFAULT_TOKEN_TTL_MS
+                        }
+                        val updatedTarget = ReconnectTarget(
+                            roomId = msg.roomId,
+                            host = "",
+                            port = 0,
+                            pin = "",
+                            clientId = msg.clientId,
+                            reconnectToken = msg.reconnectToken,
+                            expiresAtEpochMs = expiry,
+                            onlineRoomCode = onlineRoomCode,
+                        )
+                        reconnectTarget = updatedTarget
+                        persistClientReconnectAsync(updatedTarget)
+                    }
                 } else if (transportKind == TransportKind.WIFI && msg.reconnectToken.isNotEmpty()) {
                     val ep = pendingClientEndpoint ?: reconnectTarget?.let { it.host to it.port }
                     val pinToSave = joinPin.ifEmpty { reconnectTarget?.pin.orEmpty() }
@@ -2720,8 +2879,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * Reconciles an incoming authoritative [GameState] (from [Msg.State] or [Msg.Delta]) with any
-     * local optimistic prediction so matching moves never replay hop animations or duplicate audio,
-     * while measuring instant turn RTT for the network signal indicator.
+     * local optimistic prediction so matching moves never replay hop animations or duplicate audio.
      */
     private fun applyAuthoritativeClientState(newSeats: List<Seat>, authState: GameState) {
         val now = System.currentTimeMillis()
@@ -2736,11 +2894,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             pendingOptimisticBaseVersion = -1
         }
 
-        if (lastClientActionSentMs > 0L) {
-            val rtt = (now - lastClientActionSentMs).coerceIn(1L, 15_000L)
-            lastClientActionSentMs = 0L
-            networkPingMs = if (networkPingMs <= 0L) rtt else ((networkPingMs * 2L + rtt) / 3L)
-        } else {
+        if (transportKind == TransportKind.ONLINE) {
+            Online.lastServerRttMs.takeIf { it > 0L }?.let { networkPingMs = it }
+        } else if (transportKind == TransportKind.WIFI) {
             clientLink?.lastRttMs?.takeIf { it > 0L }?.let { networkPingMs = it }
         }
 
@@ -2813,9 +2969,17 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             !hostSentBye &&
             !clientRejectedOrKicked
 
+        val canOfferOnlineReconnect = wasJoined &&
+            transportKind == TransportKind.ONLINE &&
+            reconnectTarget != null &&
+            !hostSentBye &&
+            !clientRejectedOrKicked &&
+            game?.phase != Phase.OVER
+
         if (!wasJoined && clientRejectedOrKicked && screen == Screen.JOIN) {
             // Stay on JoinScreen so user can correct PIN or pick another host immediately
             keepaliveJob?.cancel()
+            realtimePingJob?.cancel()
             connecting = false
             mode = Mode.LOCAL
             myClientId = HOST_ID
@@ -2830,6 +2994,12 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             leave(preserveReconnect = true, wipeDiskSession = false, targetScreen = Screen.JOIN)
             transportKind = TransportKind.WIFI
             startLanDiscovery()
+        } else if (canOfferOnlineReconnect) {
+            status = Status(
+                if (link.closeReason == Link.REASON_TIMEOUT) R.string.connection_timeout else R.string.disconnected_can_reconnect,
+            )
+            leave(preserveReconnect = true, wipeDiskSession = false, targetScreen = Screen.ONLINE_HUB)
+            transportKind = TransportKind.ONLINE
         } else {
             if (status == null) {
                 status = Status(
@@ -2869,6 +3039,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 clientLink = newLink
                 startKeepaliveLoop()
+                startRealtimePingLoop()
                 newLink.startReading(viewModelScope, { onClientMessage(it) }, { onClientClosed(newLink) })
                 newLink.send(
                     Msg.Hello(
@@ -2899,7 +3070,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 if (status == null) {
                     status = Status(R.string.connection_timeout)
                 }
-                leave(preserveReconnect = false, wipeDiskSession = true, targetScreen = Screen.ONLINE_HUB)
+                val keepTicket = reconnectTarget != null && !hostSentBye && !clientRejectedOrKicked && game?.phase != Phase.OVER
+                leave(preserveReconnect = keepTicket, wipeDiskSession = !keepTicket, targetScreen = Screen.ONLINE_HUB)
             }
         }
     }
@@ -2925,12 +3097,13 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         val wasHost = mode == Mode.HOST
         onlineAutoReconnectJob?.cancel()
         onlineAutoReconnectJob = null
+        realtimePingJob?.cancel()
+        realtimePingJob = null
         optimisticRollTimeoutJob?.cancel()
         optimisticRollTimeoutJob = null
         optimisticRollingColor = null
         suppressNextRollSfxForRollId = false
         pendingOptimisticBaseVersion = -1
-        lastClientActionSentMs = 0L
         lastBroadcastGameSeats = emptyList()
         isResyncingNetwork = false
         networkPingMs = 0L
@@ -2996,8 +3169,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
-        // Do NOT wipe encrypted disk sessions on ViewModel disposal / OS process kill so
-        // persistent client reconnection & host process recovery succeed on next launch!
+        // Do NOT wipe encrypted disk sessions or delete Online room node on ViewModel disposal / OS process kill
+        // so persistent client reconnection & Online/Wi-Fi host process recovery succeed on next launch!
+        (hostTransport as? Online.Host)?.preserveRoomOnClose = true
         leave(preserveReconnect = true, wipeDiskSession = false)
         stopOnlinePresence()
         voiceChat.destroy()
@@ -3013,6 +3187,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         private const val HOST_RECOVERY_GRACE_MS = 8_000L
         private const val ONLINE_REMOTE_TIMER_GRACE_MS = 1_800L
         private const val WIFI_REMOTE_TIMER_GRACE_MS = 500L
+        private const val ONLINE_REALTIME_PING_GAME_MS = 3_000L
+        private const val ONLINE_REALTIME_PING_LOBBY_MS = 6_000L
+        private const val WIFI_REALTIME_PING_GAME_MS = 2_500L
+        private const val WIFI_REALTIME_PING_LOBBY_MS = 5_000L
         private const val KEEPALIVE_FG_INTERVAL_MS = 10_000L
         private const val KEEPALIVE_BG_INTERVAL_MS = 20_000L
         private const val KEEPALIVE_FG_TIMEOUT_MS = 28_000L

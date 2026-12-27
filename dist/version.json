@@ -1,7 +1,7 @@
 {
-  "versionCode": 30105,
-  "versionName": "3.1.5",
+  "versionCode": 30106,
+  "versionName": "3.1.6",
   "apkUrl": "https://github.com/rahatshari/Bangla-Ludu-Royal/releases/latest/download/Bangla-Ludu-Royal.apk",
-  "notesBn": "v3.1.5: দুর্বল নেটওয়ার্কে (2G/3G) আল্ট্রা-স্মুথ অনলাইন খেলা — ৯০%+ কম ডেটার Delta সিঙ্ক ও সিঙ্গেল-স্লট ওভাররাইট, ০ms অপটিমিস্টিক ছক্কা ও গুটি চাল, নেট ড্রপ হলে বোর্ডেই সাইলেন্ট অটো-রিকানেক্ট, লাইভ পিং সিগন্যাল বার, লো-বিটরেট ভয়েস চ্যাট, ব্যাটারি সাশ্রয় এবং APK সাইজ ৮২ MB থেকে কমে মাত্র ২১ MB (~৭৫% ছোট)!",
-  "notesEn": "v3.1.5: Ultra-smooth low-network (2G/3G) online multiplayer — 90%+ smaller Delta sync & single-slot overwrite, 0ms optimistic dice & pawn prediction, silent in-match auto-reconnect, live 3-bar ping badge, low-bitrate speech voice profile, 0% idle GPU battery drain, and 75% smaller APK (82 MB -> 21 MB)!"
+  "notesBn": "v3.1.6: অনলাইন ও ওয়াইফাই ম্যাচে বের হয়ে গেলেও একই রুমে পুনরায় প্রবেশ (১-ট্যাপ ব্যানার ও একই রুম কোড + হোস্ট ক্র্যাশ রিকভারি), রিয়েল-টাইম সঠিক ৪-বার সার্ভার/LAN নেটওয়ার্ক Ping ইন্ডিকেটর এবং ২-প্লেয়ার খেলায় উভয় প্লেয়ারের স্মুথ ৩ডি ছক্কার গুটি (Dice) এনিমেশন ফিক্স!",
+  "notesEn": "v3.1.6: Online & Wi-Fi same-room re-entry after disconnect or exit (1-tap banner, room code rejoin & Online host crash recovery), real-time accurate 4-bar server/LAN network ping indicator, and smooth 2-player 3D dice cube roll animation fix!"
 }

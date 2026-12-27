@@ -409,4 +409,7 @@
     <string name="online_code_btn_short">🔑 Join by Code</string>
     <string name="net_resyncing_short">Syncing…</string>
     <string name="net_resynced_toast">Network reconnected!</string>
+    <string name="reconnect_online_banner_desc">Rejoin your seat in active Online Room #%1$s</string>
+    <string name="host_recovery_online_desc">Resume Online Room (#%1$s) so players can return to their seats</string>
+    <string name="online_host_recovered_status">Online Room #%1$s restored — waiting for players…</string>
 </resources>

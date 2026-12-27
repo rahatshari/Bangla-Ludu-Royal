@@ -173,9 +173,10 @@ data class PersistedClientReconnect(
     val reconnectToken: String,
     val expiresAtEpochMs: Long,
     val savedAtEpochMs: Long,
+    val onlineRoomCode: String = "",
 ) {
     override fun toString(): String =
-        "PersistedClientReconnect(roomId=$roomId, host=$host, port=$port, clientId=$clientId, expiresAtEpochMs=$expiresAtEpochMs, pin=****, reconnectToken=****)"
+        "PersistedClientReconnect(roomId=$roomId, host=$host, port=$port, onlineRoomCode=$onlineRoomCode, clientId=$clientId, expiresAtEpochMs=$expiresAtEpochMs, pin=****, reconnectToken=****)"
 }
 
 @Serializable
@@ -187,9 +188,10 @@ data class PersistedHostSession(
     val gameState: GameState,
     val savedAtEpochMs: Long,
     val expiresAtEpochMs: Long,
+    val onlineRoomCode: String = "",
 ) {
     override fun toString(): String =
-        "PersistedHostSession(roomId=${registry.roomId}, version=${gameState.version}, phase=${gameState.phase}, expiresAtEpochMs=$expiresAtEpochMs)"
+        "PersistedHostSession(roomId=${registry.roomId}, onlineRoomCode=$onlineRoomCode, version=${gameState.version}, phase=${gameState.phase}, expiresAtEpochMs=$expiresAtEpochMs)"
 }
 
 /**
@@ -298,9 +300,17 @@ class SecureSessionStore(
 
     // ------------------------------------------------------------------- Validation & Atomic Disk IO
 
+    private fun isValidOnlineRoomCode(code: String): Boolean =
+        code.length in 4..6 && code.all { it in '0'..'9' }
+
     private fun isValidClientRecord(r: PersistedClientReconnect): Boolean {
-        if (r.host.isBlank() || r.port !in 1..65535) return false
-        if (!RoomSecurity.isWellFormedPin(r.pin)) return false
+        val isOnline = r.onlineRoomCode.isNotEmpty()
+        if (isOnline) {
+            if (!isValidOnlineRoomCode(r.onlineRoomCode)) return false
+        } else {
+            if (r.host.isBlank() || r.port !in 1..65535) return false
+            if (!RoomSecurity.isWellFormedPin(r.pin)) return false
+        }
         if (r.clientId.isBlank() || r.reconnectToken.length < 16) return false
         if (r.expiresAtEpochMs <= 0L || r.savedAtEpochMs <= 0L) return false
         return true
@@ -308,7 +318,12 @@ class SecureSessionStore(
 
     fun isValidHostSnapshot(s: PersistedHostSession): Boolean {
         if (s.registry.roomId.isBlank()) return false
-        if (!RoomSecurity.isWellFormedPin(s.registry.roomPin)) return false
+        val isOnline = s.onlineRoomCode.isNotEmpty()
+        if (isOnline) {
+            if (!isValidOnlineRoomCode(s.onlineRoomCode) || s.registry.roomPin.isNotEmpty()) return false
+        } else {
+            if (!RoomSecurity.isWellFormedPin(s.registry.roomPin)) return false
+        }
         if (s.expiresAtEpochMs <= 0L || s.savedAtEpochMs <= 0L) return false
         if (!ProtocolValidator.isValidRuleSet(s.rules)) return false
         if (!ProtocolValidator.isValidLobbySeats(s.lobbySeats)) return false

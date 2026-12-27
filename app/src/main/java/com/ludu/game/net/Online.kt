@@ -91,6 +91,78 @@ object Online {
     @Volatile
     private var resolvedBaseUrl: String? = null
 
+    /** Live smoothed 1-RTT server latency (ms) measured directly against Firebase RTDB over warm Keep-Alive TLS. */
+    @Volatile
+    var lastServerRttMs: Long = 0L
+        private set
+
+    @Volatile
+    private var lastServerRttAtNano: Long = 0L
+
+    fun resetPingMetrics() {
+        lastServerRttMs = 0L
+        lastServerRttAtNano = 0L
+    }
+
+    private fun recordServerRttSample(sampleMs: Long) {
+        val clamped = sampleMs.coerceIn(1L, 9_999L)
+        val prev = lastServerRttMs
+        // Ignore single-packet cold socket re-handshake spike when already warm unless sustained
+        val effective = if (prev in 1L..160L && clamped > prev * 4L && clamped > 380L) {
+            (prev * 3L + clamped) / 4L
+        } else {
+            clamped
+        }
+        lastServerRttMs = when {
+            prev <= 0L -> effective
+            effective < prev -> (prev * 2L + effective * 3L) / 5L
+            else -> (prev * 3L + effective * 2L) / 5L
+        }
+        lastServerRttAtNano = System.nanoTime()
+    }
+
+    /**
+     * Measures real-time 1-RTT server ping (ms) to the active Firebase game server:
+     *  - Reuses any fresh RTT already recorded by live gameplay requests within the past 2.2s (0 extra traffic!).
+     *  - Otherwise performs a 4-byte (`true`) warm Keep-Alive read against `/rooms/{code}/meta/active.json`.
+     *  - If the very first probe hits a cold TLS handshake (`> 190ms`), immediately takes a second warm-socket
+     *    reading so cold DNS/TLS setup never inflates the displayed network ping.
+     *  - Returns `-1L` when the network is unreachable or times out.
+     */
+    suspend fun probeServerPingMs(roomCode: String = ""): Long = withContext(Dispatchers.IO) {
+        val ageMs = (System.nanoTime() - lastServerRttAtNano) / 1_000_000L
+        if (lastServerRttMs > 0L && ageMs in 0L..2_200L) {
+            return@withContext lastServerRttMs
+        }
+        try {
+            val base = resolveDatabaseUrl()
+            val cleanCode = roomCode.filter { it.isDigit() }
+            val url = if (cleanCode.length in 4..6) {
+                "$base/rooms/$cleanCode/meta/active.json"
+            } else {
+                "$base/.json?shallow=true"
+            }
+            val wasCold = lastServerRttMs <= 0L
+            val t0 = System.nanoTime()
+            val (code1, _) = httpJson("GET", url, recordPing = false)
+            if (code1 !in 200..399) return@withContext -1L
+            var sampleMs = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1L)
+
+            if (wasCold && sampleMs > 190L) {
+                val t1 = System.nanoTime()
+                val (code2, _) = httpJson("GET", url, recordPing = false)
+                if (code2 in 200..399) {
+                    val warmMs = ((System.nanoTime() - t1) / 1_000_000L).coerceAtLeast(1L)
+                    sampleMs = minOf(sampleMs, warmMs)
+                }
+            }
+            recordServerRttSample(sampleMs)
+            lastServerRttMs
+        } catch (_: Exception) {
+            -1L
+        }
+    }
+
     /** Bounded, thread-safe deduplication set so long matches never leak memory. */
     internal class BoundedSeenSet(private val maxSize: Int = MAX_SEEN_IDS) {
         private val set = LinkedHashSet<String>(maxSize)
@@ -233,7 +305,12 @@ object Online {
      * (never calls `conn.disconnect()` on healthy completion, avoiding costly per-turn TLS handshakes)
      * and transparently decodes GZIP payloads.
      */
-    private fun httpJson(method: String, fullUrl: String, body: String? = null): Pair<Int, String> {
+    private fun httpJson(
+        method: String,
+        fullUrl: String,
+        body: String? = null,
+        recordPing: Boolean = true,
+    ): Pair<Int, String> {
         val actualMethod = if (method == "PATCH") "POST" else method
         val conn = (URL(fullUrl).openConnection() as HttpURLConnection).apply {
             requestMethod = actualMethod
@@ -254,6 +331,7 @@ object Online {
             }
         }
         return try {
+            val t0 = System.nanoTime()
             if (body != null) {
                 val bytes = body.toByteArray(Charsets.UTF_8)
                 conn.outputStream.use { it.write(bytes) }
@@ -266,6 +344,15 @@ object Online {
                 rawStream
             }
             val text = decodedStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            if (recordPing &&
+                lastServerRttMs > 0L &&
+                code in 200..399 &&
+                (body == null || body.length <= 1024) &&
+                text.length <= 2048
+            ) {
+                val elapsedMs = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1L)
+                recordServerRttSample(elapsedMs)
+            }
             code to text
         } catch (e: IOException) {
             try { conn.disconnect() } catch (_: Exception) {}
@@ -632,6 +719,10 @@ object Online {
             return bridge
         }
 
+        /** When set true (e.g. during sudden OS process teardown), skips deleting `/rooms/{code}` on close so Host recovery can resume it. */
+        @Volatile
+        var preserveRoomOnClose: Boolean = false
+
         override suspend fun accept(): Link = readyLinks.receive()
 
         override fun close() {
@@ -641,10 +732,12 @@ object Online {
             peers.values.toList().forEach { it.close() }
             peers.clear()
             scope.cancel()
-            // Best-effort cleanup of room node in Firebase RTDB
-            Thread {
-                try { httpJson("DELETE", "$baseUrl/rooms/$roomCode.json") } catch (_: Exception) {}
-            }.start()
+            if (!preserveRoomOnClose) {
+                // Best-effort cleanup of room node in Firebase RTDB on intentional room closure
+                Thread {
+                    try { httpJson("DELETE", "$baseUrl/rooms/$roomCode.json", recordPing = false) } catch (_: Exception) {}
+                }.start()
+            }
         }
 
         companion object {

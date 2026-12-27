@@ -850,6 +850,13 @@ fun OnlineHubScreen(vm: GameViewModel) {
                 }
             }
 
+            if (vm.recoverableHostSession?.onlineRoomCode?.isNotEmpty() == true) {
+                HostRecoveryBanner(vm = vm, bengaliDigits = bengaliDigits)
+            }
+            if (vm.reconnectTarget?.isOnline == true) {
+                ReconnectMatchBanner(vm = vm, bengaliDigits = bengaliDigits)
+            }
+
             // 2. Compact Side-by-Side Action Buttons: Create Room | Join by Code
             Row(
                 Modifier.fillMaxWidth(),
@@ -1876,6 +1883,11 @@ private fun SavedLocalMatch3DBanner(vm: GameViewModel) {
 @Composable
 private fun ReconnectMatchBanner(vm: GameViewModel, bengaliDigits: Boolean = isBanglaLocale()) {
     val target = vm.reconnectTarget ?: return
+    val descText = if (target.isOnline) {
+        stringResource(R.string.reconnect_online_banner_desc, target.onlineRoomCode.toLocalizedDigits(bengaliDigits))
+    } else {
+        stringResource(R.string.reconnect_banner_desc, target.host.toLocalizedDigits(bengaliDigits))
+    }
     Royal3DPanel(
         modifier = Modifier.fillMaxWidth(),
         topColor = Color(0xFF1E3A8A),
@@ -1893,7 +1905,7 @@ private fun ReconnectMatchBanner(vm: GameViewModel, bengaliDigits: Boolean = isB
                     textAlign = TextAlign.Start,
                 )
                 Text(
-                    stringResource(R.string.reconnect_banner_desc, target.host.toLocalizedDigits(bengaliDigits)),
+                    descText,
                     fontSize = 11.5.sp,
                     color = Color(0xFFE0F2FE),
                 )
@@ -1928,6 +1940,11 @@ private fun ReconnectMatchBanner(vm: GameViewModel, bengaliDigits: Boolean = isB
 @Composable
 private fun HostRecoveryBanner(vm: GameViewModel, bengaliDigits: Boolean = isBanglaLocale()) {
     val snap = vm.recoverableHostSession ?: return
+    val descText = if (snap.onlineRoomCode.isNotEmpty()) {
+        stringResource(R.string.host_recovery_online_desc, snap.onlineRoomCode.toLocalizedDigits(bengaliDigits))
+    } else {
+        stringResource(R.string.host_recovery_desc, snap.registry.roomPin.toLocalizedDigits(bengaliDigits))
+    }
     Royal3DPanel(
         modifier = Modifier.fillMaxWidth(),
         topColor = Color(0xFF78350F),
@@ -1945,7 +1962,7 @@ private fun HostRecoveryBanner(vm: GameViewModel, bengaliDigits: Boolean = isBan
                     textAlign = TextAlign.Start,
                 )
                 Text(
-                    stringResource(R.string.host_recovery_desc, snap.registry.roomPin.toLocalizedDigits(bengaliDigits)),
+                    descText,
                     fontSize = 11.5.sp,
                     color = Color(0xFFFEF3C7),
                 )
@@ -3412,7 +3429,7 @@ private fun WifiJoin3D(vm: GameViewModel) {
     val bengaliDigits = isBanglaLocale()
     val pinReady = vm.joinPin.length == 4
 
-    if (vm.reconnectTarget != null) {
+    if (vm.reconnectTarget?.isOnline == false) {
         ReconnectMatchBanner(vm = vm, bengaliDigits = bengaliDigits)
     }
 
@@ -3671,6 +3688,55 @@ private fun BtJoin3D(vm: GameViewModel, onScan: () -> Unit) {
 
 // =================================================================== Clean Per-Court 3D Dice Game Arena (Zero Turn-Transfer Animation!)
 
+private class PerCourtDiceTracker(initialState: GameState) {
+    private var lastGlobalRollId: Int = initialState.rollId
+    private val faces = IntArray(PlayerColor.entries.size) { 6 }
+    private val rollSeqs = IntArray(PlayerColor.entries.size) { 0 }
+
+    init {
+        if (initialState.rollId > 0) {
+            val rolledVal = if (initialState.lastEvent.dice in 1..6) initialState.lastEvent.dice else initialState.dice
+            if (rolledVal in 1..6) {
+                val rollerIdx = if (initialState.lastEvent.player in initialState.players.indices) {
+                    initialState.lastEvent.player
+                } else {
+                    initialState.current
+                }
+                initialState.players.getOrNull(rollerIdx)?.color?.let { c ->
+                    faces[c.ordinal] = rolledVal
+                }
+            }
+        }
+    }
+
+    fun sync(state: GameState) {
+        if (state.rollId == 0 && lastGlobalRollId != 0) {
+            lastGlobalRollId = 0
+            faces.fill(6)
+            rollSeqs.fill(0)
+            return
+        }
+        if (state.rollId != lastGlobalRollId && state.rollId > 0) {
+            lastGlobalRollId = state.rollId
+            val rolledVal = if (state.lastEvent.dice in 1..6) state.lastEvent.dice else state.dice
+            if (rolledVal in 1..6) {
+                val rollerIdx = if (state.lastEvent.player in state.players.indices) {
+                    state.lastEvent.player
+                } else {
+                    state.current
+                }
+                state.players.getOrNull(rollerIdx)?.color?.let { c ->
+                    faces[c.ordinal] = rolledVal
+                    rollSeqs[c.ordinal] += 1
+                }
+            }
+        }
+    }
+
+    fun diceValue(color: PlayerColor): Int = faces[color.ordinal]
+    fun rollId(color: PlayerColor): Int = rollSeqs[color.ordinal]
+}
+
 @Composable
 fun GameScreen(
     vm: GameViewModel,
@@ -3684,60 +3750,10 @@ fun GameScreen(
     var showHostPlayersDialog by remember { mutableStateOf(false) }
     var showPauseDialog by remember { mutableStateOf(false) }
 
-    // Independent per-court dice value & roll counter: turn transfers NEVER trigger animation on the next player's dice!
-    val lastDiceRed = remember { mutableIntStateOf(6) }
-    val lastDiceGreen = remember { mutableIntStateOf(6) }
-    val lastDiceYellow = remember { mutableIntStateOf(6) }
-    val lastDiceBlue = remember { mutableIntStateOf(6) }
-
-    val rollIdRed = remember { mutableIntStateOf(0) }
-    val rollIdGreen = remember { mutableIntStateOf(0) }
-    val rollIdYellow = remember { mutableIntStateOf(0) }
-    val rollIdBlue = remember { mutableIntStateOf(0) }
-    var lastProcessedGlobalRollId by remember { mutableIntStateOf(state.rollId) }
-
-    LaunchedEffect(state.rollId) {
-        if (state.rollId != lastProcessedGlobalRollId && state.rollId > 0) {
-            lastProcessedGlobalRollId = state.rollId
-            val rolledVal = if (state.lastEvent.dice in 1..6) state.lastEvent.dice else state.dice
-            if (rolledVal in 1..6) {
-                val rollerIdx = if (state.lastEvent.player in state.players.indices) state.lastEvent.player else state.current
-                when (state.players.getOrNull(rollerIdx)?.color) {
-                    PlayerColor.RED -> {
-                        lastDiceRed.intValue = rolledVal
-                        rollIdRed.intValue += 1
-                    }
-                    PlayerColor.GREEN -> {
-                        lastDiceGreen.intValue = rolledVal
-                        rollIdGreen.intValue += 1
-                    }
-                    PlayerColor.YELLOW -> {
-                        lastDiceYellow.intValue = rolledVal
-                        rollIdYellow.intValue += 1
-                    }
-                    PlayerColor.BLUE -> {
-                        lastDiceBlue.intValue = rolledVal
-                        rollIdBlue.intValue += 1
-                    }
-                    null -> {}
-                }
-            }
-        }
-    }
-
-    fun courtDiceValue(color: PlayerColor): Int = when (color) {
-        PlayerColor.RED -> lastDiceRed.intValue
-        PlayerColor.GREEN -> lastDiceGreen.intValue
-        PlayerColor.YELLOW -> lastDiceYellow.intValue
-        PlayerColor.BLUE -> lastDiceBlue.intValue
-    }
-
-    fun courtRollId(color: PlayerColor): Int = when (color) {
-        PlayerColor.RED -> rollIdRed.intValue
-        PlayerColor.GREEN -> rollIdGreen.intValue
-        PlayerColor.YELLOW -> rollIdYellow.intValue
-        PlayerColor.BLUE -> rollIdBlue.intValue
-    }
+    // Synchronous per-court dice value & roll counter: zero 1-frame LaunchedEffect desync on optimistic Client rolls!
+    val diceTracker = remember { PerCourtDiceTracker(state) }.also { it.sync(state) }
+    fun courtDiceValue(color: PlayerColor): Int = diceTracker.diceValue(color)
+    fun courtRollId(color: PlayerColor): Int = diceTracker.rollId(color)
 
     fun nameOf(i: Int) = seats.getOrNull(i)?.name ?: state.players.getOrNull(i)?.name ?: "?"
 
@@ -4196,14 +4212,17 @@ private fun NetworkSignalBadge3D(
     val pingMs = vm.networkPingMs
     val barsActive = when {
         resyncing -> 1
-        pingMs <= 0L -> 3
-        pingMs < 190L -> 3
-        pingMs < 480L -> 2
+        pingMs <= 0L -> 2
+        pingMs < 100L -> 4
+        pingMs < 180L -> 3
+        pingMs < 320L -> 2
         else -> 1
     }
     val signalColor = when {
         resyncing -> Color(0xFFFACC15)
-        barsActive == 3 -> Color(0xFF4ADE80)
+        pingMs <= 0L -> Color(0xFF93C5FD)
+        barsActive == 4 -> Color(0xFF4ADE80)
+        barsActive == 3 -> Color(0xFF86EFAC)
         barsActive == 2 -> Color(0xFFFACC15)
         else -> Color(0xFFEF4444)
     }
@@ -4211,46 +4230,41 @@ private fun NetworkSignalBadge3D(
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(Color(0xFF061539).copy(alpha = 0.78f))
-            .border(1.dp, signalColor.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+            .background(Color(0xFF061539).copy(alpha = 0.82f))
+            .border(1.dp, signalColor.copy(alpha = 0.68f), RoundedCornerShape(10.dp))
             .padding(horizontal = if (compact) 5.dp else 6.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Canvas(Modifier.size(width = 12.dp, height = 11.dp)) {
-            val barW = size.width * 0.24f
-            val gap = (size.width - barW * 3f) / 2f
-            val heights = floatArrayOf(0.42f, 0.70f, 1.0f)
-            for (i in 0..2) {
+        Canvas(Modifier.size(width = 14.dp, height = 11.dp)) {
+            val barW = size.width * 0.19f
+            val gap = (size.width - barW * 4f) / 3f
+            val heights = floatArrayOf(0.34f, 0.56f, 0.78f, 1.0f)
+            for (i in 0..3) {
                 val bh = size.height * heights[i]
                 val bx = i * (barW + gap)
                 val by = size.height - bh
                 drawRoundRect(
-                    color = if (i < barsActive) signalColor else Color.White.copy(alpha = 0.22f),
+                    color = if (i < barsActive) signalColor else Color.White.copy(alpha = 0.20f),
                     topLeft = Offset(bx, by),
                     size = Size(barW, bh),
                     cornerRadius = CornerRadius(barW * 0.45f, barW * 0.45f),
                 )
             }
         }
-        if (resyncing) {
-            Text(
-                text = stringResource(R.string.net_resyncing_short),
-                color = Color(0xFFFEF08A),
-                fontSize = 9.5.sp,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 1,
-            )
-        } else if (pingMs > 0L) {
-            val shownPing = pingMs.coerceAtMost(999L).toInt().formatLocalized(bengaliDigits)
-            Text(
-                text = "${shownPing}ms",
-                color = signalColor,
-                fontSize = 9.5.sp,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 1,
-            )
+        val labelText = when {
+            resyncing -> stringResource(R.string.net_resyncing_short)
+            pingMs <= 0L -> "…"
+            pingMs > 999L -> "${999.formatLocalized(bengaliDigits)}+ms"
+            else -> "${pingMs.toInt().formatLocalized(bengaliDigits)}ms"
         }
+        Text(
+            text = labelText,
+            color = if (resyncing) Color(0xFFFEF08A) else signalColor,
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1,
+        )
     }
 }
 
@@ -4309,10 +4323,7 @@ private fun CourtDicePod3D(
     @Composable
     fun CourtDiceSlot() {
         val isOptimisticSpinning = isCurrent && vm.optimisticRollingColor == courtColor
-        Box(
-            Modifier.alpha(if (isCurrent) 1f else 0.45f),
-            contentAlignment = Alignment.Center,
-        ) {
+        Box(contentAlignment = Alignment.Center) {
             Dice(
                 value = diceVal,
                 rollId = courtRollId,
@@ -4321,6 +4332,7 @@ private fun CourtDicePod3D(
                 onClick = vm::onRollClicked,
                 size = diceSize,
                 isOptimisticRolling = isOptimisticSpinning,
+                isCurrentTurn = isCurrent,
             )
         }
     }

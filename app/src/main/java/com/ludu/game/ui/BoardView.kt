@@ -5,6 +5,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateOffsetAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -27,6 +28,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -60,6 +62,7 @@ import com.ludu.game.engine.Phase
 import com.ludu.game.engine.PlayerColor
 import com.ludu.game.engine.RuleSet
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.cos
@@ -638,9 +641,10 @@ fun LudoBoard(
             activeAnimVersion = targetVer
 
             // Attacker hops step-by-step from fromPos -> toPos while any captured victims stay standing on toPos!
+            val hopDurationMs = if (ev.fromPos == Board.YARD) 165 else (steps * HOP_MS_PER_STEP).toInt()
             hopAnim.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = (steps * HOP_MS_PER_STEP).toInt(), easing = LinearEasing),
+                animationSpec = tween(durationMillis = hopDurationMs, easing = if (ev.fromPos == Board.YARD) FastOutSlowInEasing else LinearEasing),
             )
 
             // Stage 2: Impact at destination square -> trigger shockwave burst, capture micro-shake AND return captured victims!
@@ -682,11 +686,14 @@ fun LudoBoard(
 
     // Stationary layout computed ONLY when state, rules, or perspective rotation change
     val stationaryLayout = remember(state, rules, normQ) { layoutTokens(state, rules, normQ, emptyMap()) }
+    val animAttackerKey = activeMoveSpec?.attackerKey
+    val animVictimKeys = remember(activeMoveSpec) { activeMoveSpec?.victims?.map { it.key }?.toSet().orEmpty() }
     val settledOffsets = stationaryLayout.map { td ->
         key(td.key) {
+            val isHopSubject = td.key == animAttackerKey || td.key in animVictimKeys
             val p by animateOffsetAsState(
                 targetValue = td.pos,
-                animationSpec = tween(200, easing = FastOutSlowInEasing),
+                animationSpec = tween(if (isHopSubject) 40 else 180, easing = FastOutSlowInEasing),
                 label = "settledPos",
             )
             td.key to p
@@ -1277,6 +1284,11 @@ private val pipLayout = mapOf(
     ),
 )
 
+private fun nextDistinctDieFace(current: Int): Int {
+    val raw = Random.nextInt(1, 6)
+    return if (raw >= current) raw + 1 else raw
+}
+
 @Composable
 fun Dice(
     value: Int,
@@ -1286,49 +1298,121 @@ fun Dice(
     onClick: () -> Unit,
     size: Dp = 64.dp,
     isOptimisticRolling: Boolean = false,
+    isCurrentTurn: Boolean = enabled,
 ) {
     var shown by remember { mutableIntStateOf(if (value in 1..6) value else 6) }
     var lastSeenRollId by remember { mutableIntStateOf(rollId) }
-    var didOptimisticSpin by remember { mutableStateOf(false) }
+    var optimisticStartMs by remember { mutableLongStateOf(0L) }
+    var isAnimatingRoll by remember { mutableStateOf(false) }
+    var postRollHold by remember { mutableStateOf(false) }
+
     val rotation = remember { Animatable(0f) }
+    val tumbleTilt = remember { Animatable(0f) }
+    val bounceScale = remember { Animatable(1f) }
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
     LaunchedEffect(isOptimisticRolling, rollId, value) {
-        if (isOptimisticRolling) {
-            didOptimisticSpin = true
-            while (true) {
-                shown = Random.nextInt(1, 7)
-                rotation.animateTo(rotation.value + 90f, tween(45, easing = LinearEasing))
-            }
-        } else if (rollId > lastSeenRollId && rollId > 0) {
-            lastSeenRollId = rollId
-            if (didOptimisticSpin) {
-                // Already spun during network transit — settle crisply directly onto the authoritative face!
-                didOptimisticSpin = false
+        when {
+            // Rematch / new match reset while staying on GameScreen
+            rollId == 0 && lastSeenRollId != 0 && !isOptimisticRolling -> {
+                lastSeenRollId = 0
+                optimisticStartMs = 0L
+                isAnimatingRoll = false
+                postRollHold = false
                 shown = if (value in 1..6) value else 6
                 rotation.snapTo(0f)
-            } else {
-                rotation.snapTo(0f)
-                repeat(4) {
-                    shown = Random.nextInt(1, 7)
-                    rotation.animateTo(rotation.value + 90f, tween(30))
+                tumbleTilt.snapTo(0f)
+                bounceScale.snapTo(1f)
+            }
+            // Client tapped Roll and is spinning immediately while awaiting Host's authoritative roll
+            isOptimisticRolling -> {
+                isAnimatingRoll = true
+                postRollHold = false
+                if (optimisticStartMs <= 0L) {
+                    optimisticStartMs = System.currentTimeMillis()
                 }
-                shown = if (value in 1..6) value else 6
-                rotation.snapTo(0f)
+                var stepIdx = 0
+                while (true) {
+                    shown = nextDistinctDieFace(shown)
+                    val tiltTarget = if (stepIdx % 2 == 0) 13f else -13f
+                    val scaleTarget = if (stepIdx % 2 == 0) 1.06f else 0.97f
+                    stepIdx++
+                    coroutineScope {
+                        launch { rotation.animateTo(rotation.value + 90f, tween(54, easing = LinearEasing)) }
+                        launch { tumbleTilt.animateTo(tiltTarget, tween(54, easing = LinearEasing)) }
+                        launch { bounceScale.animateTo(scaleTarget, tween(54, easing = LinearEasing)) }
+                    }
+                }
             }
-        } else {
-            didOptimisticSpin = false
-            lastSeenRollId = rollId
-            rotation.snapTo(0f)
-            if (value in 1..6) {
-                shown = value
+            // Authoritative roll arrived (Host, Local, AI, Remote Opponent, or Client reconciliation)
+            rollId > lastSeenRollId && rollId > 0 -> {
+                lastSeenRollId = rollId
+                isAnimatingRoll = true
+                postRollHold = false
+                val spunMs = if (optimisticStartMs > 0L) {
+                    (System.currentTimeMillis() - optimisticStartMs).coerceAtLeast(0L)
+                } else {
+                    0L
+                }
+                optimisticStartMs = 0L
+
+                val intermediateSteps = when {
+                    spunMs <= 0L -> 5
+                    spunMs < 240L -> ((250L - spunMs) / 52L).toInt().coerceIn(1, 4)
+                    else -> 0
+                }
+
+                for (step in 0 until intermediateSteps) {
+                    shown = nextDistinctDieFace(shown)
+                    val tiltTarget = if (step % 2 == 0) 13f else -13f
+                    val scaleTarget = if (step == intermediateSteps / 2) 1.07f else 0.98f
+                    coroutineScope {
+                        launch { rotation.animateTo(rotation.value + 90f, tween(50, easing = LinearEasing)) }
+                        launch { tumbleTilt.animateTo(tiltTarget, tween(50, easing = LinearEasing)) }
+                        launch { bounceScale.animateTo(scaleTarget, tween(50, easing = LinearEasing)) }
+                    }
+                }
+
+                // Final crisp landing quarter-turn onto an exact upright multiple of 360° showing the rolled face
+                shown = if (value in 1..6) value else 6
+                val nextFullTurn = (((rotation.value / 360f).toInt()) + 1) * 360f
+                coroutineScope {
+                    launch { rotation.animateTo(nextFullTurn, tween(68, easing = FastOutSlowInEasing)) }
+                    launch { tumbleTilt.animateTo(0f, tween(68, easing = FastOutSlowInEasing)) }
+                    launch { bounceScale.animateTo(1f, tween(68, easing = FastOutSlowInEasing)) }
+                }
+                rotation.snapTo(0f)
+                isAnimatingRoll = false
+                postRollHold = true
+                delay(240L)
+                postRollHold = false
+            }
+            else -> {
+                optimisticStartMs = 0L
+                isAnimatingRoll = false
+                rotation.snapTo(0f)
+                tumbleTilt.snapTo(0f)
+                bounceScale.snapTo(1f)
+                if (value in 1..6) {
+                    shown = value
+                }
             }
         }
     }
 
+    val isVisualActive = enabled || isOptimisticRolling || isAnimatingRoll
+    val isBright = isCurrentTurn || isVisualActive || postRollHold
+    val slotAlpha by animateFloatAsState(
+        targetValue = if (isBright) 1f else 0.48f,
+        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+        label = "diceSlotAlpha",
+    )
+
     Box(
-        modifier = Modifier.size(size + 6.dp),
+        modifier = Modifier
+            .size(size + 6.dp)
+            .graphicsLayer { alpha = slotAlpha },
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.fillMaxSize()) {
@@ -1336,7 +1420,7 @@ fun Dice(
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        Color.Black.copy(alpha = 0.32f),
+                        Color.Black.copy(alpha = 0.30f),
                         color.copy(alpha = 0.16f),
                         Color.Transparent,
                     ),
@@ -1348,7 +1432,7 @@ fun Dice(
             )
         }
 
-        // Static, zero-dock-bounce 3D Dice Tray + Cube (no turn-transfer animation!)
+        // Stationary Outer 3D Recessed Tray (NEVER rotates, so corners never clip inside CourtDicePod3D!)
         Box(
             Modifier
                 .size(size)
@@ -1356,74 +1440,109 @@ fun Dice(
                     val pressScale = if (isPressed && enabled) 0.93f else 1f
                     scaleX = pressScale
                     scaleY = pressScale
-                    rotationZ = rotation.value
                 }
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(15.dp))
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(Color(0xFFF8FAFC), Color(0xFFE2E8F0), Color(0xFFCBD5E1)),
+                    ),
+                )
                 .border(
-                    width = if (enabled) 3.dp else 2.dp,
-                    color = if (enabled) LudoColors.GoldLight else Color.White.copy(alpha = 0.65f),
-                    shape = RoundedCornerShape(16.dp),
+                    width = if (isVisualActive) 2.8.dp else 2.dp,
+                    color = if (isVisualActive) LudoColors.GoldLight else Color.White.copy(alpha = 0.68f),
+                    shape = RoundedCornerShape(15.dp),
                 )
                 .clickable(
                     interactionSource = interactionSource,
                     indication = null,
                     enabled = enabled,
                     onClick = onClick,
-                )
-                .drawWithCache {
-                    val trayBrush = Brush.verticalGradient(
-                        colors = listOf(Color(0xFFFCE7F3), Color(0xFFE2E8F0), Color(0xFFCBD5E1)),
-                    )
-                    val cubeBrush = if (enabled) {
-                        Brush.linearGradient(
-                            colors = listOf(Color(0xFF38BDF8), Color(0xFF0284C7), Color(0xFF0369A1)),
-                            start = Offset.Zero,
-                            end = Offset(this.size.width, this.size.height),
-                        )
-                    } else {
-                        Brush.linearGradient(
-                            colors = listOf(Color(0xFFFFFFFF), Color(0xFFF1F5F9), Color(0xFFCBD5E1)),
-                            start = Offset.Zero,
-                            end = Offset(this.size.width, this.size.height),
-                        )
-                    }
-                    val pad = this.size.width * 0.09f
-                    val innerTl = Offset(pad, pad)
-                    val innerSz = Size(this.size.width - pad * 2, this.size.height - pad * 2)
-                    val innerCorner = CornerRadius(this.size.width * 0.22f)
-                    onDrawBehind {
-                        drawRect(brush = trayBrush)
-                        // 3D drop shadow inside tray
-                        drawRoundRect(
-                            color = Color.Black.copy(alpha = 0.20f),
-                            topLeft = innerTl + Offset(0f, pad * 0.35f),
-                            size = innerSz,
-                            cornerRadius = innerCorner,
-                        )
-                        drawRoundRect(brush = cubeBrush, topLeft = innerTl, size = innerSz, cornerRadius = innerCorner)
-                        // Glossy top rim on cube
-                        drawRoundRect(
-                            color = Color.White.copy(alpha = 0.35f),
-                            topLeft = innerTl + Offset(pad * 0.3f, pad * 0.2f),
-                            size = Size(innerSz.width - pad * 0.6f, innerSz.height * 0.36f),
-                            cornerRadius = CornerRadius(this.size.width * 0.16f),
-                        )
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            // Dynamic Inner 3D Tumbling Cube (live Canvas — zero stale drawWithCache state!)
+            Canvas(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val deg = ((rotation.value % 90f) + 90f) % 90f
+                        val diagFit = 1f - 0.155f * sin(Math.toRadians(deg * 2.0)).toFloat()
+                        val effectiveScale = bounceScale.value * diagFit
+                        scaleX = effectiveScale
+                        scaleY = effectiveScale
+                        rotationZ = rotation.value
+                        rotationX = tumbleTilt.value
+                        rotationY = -tumbleTilt.value * 0.75f
+                        cameraDistance = 10f * density
+                    },
+            ) {
+                val pad = this.size.width * 0.095f
+                val innerTl = Offset(pad, pad)
+                val innerSz = Size(this.size.width - pad * 2f, this.size.height - pad * 2f)
+                val innerCorner = CornerRadius(this.size.width * 0.21f)
 
-                        val pips = pipLayout[shown] ?: pipLayout[6]!!
-                        val pipColor = when {
-                            enabled -> Color.White
-                            shown == 6 || shown == 1 -> LudoColors.Red
-                            else -> Color(0xFF0F172A)
-                        }
-                        val r = if (shown == 1) this.size.width * 0.115f else this.size.width * 0.082f
-                        for (p in pips) {
-                            val c = Offset(p.x * this.size.width, p.y * this.size.height)
-                            drawCircle(Color.Black.copy(alpha = 0.22f), r * 1.08f, c + Offset(0f, r * 0.16f))
-                            drawCircle(pipColor, r, c)
-                        }
-                    }
-                },
-        )
+                val cubeBrush = if (isVisualActive) {
+                    Brush.linearGradient(
+                        colors = listOf(Color(0xFF38BDF8), Color(0xFF0284C7), Color(0xFF0369A1)),
+                        start = innerTl,
+                        end = Offset(innerTl.x + innerSz.width, innerTl.y + innerSz.height),
+                    )
+                } else {
+                    Brush.linearGradient(
+                        colors = listOf(Color(0xFFFFFFFF), Color(0xFFF1F5F9), Color(0xFFCBD5E1)),
+                        start = innerTl,
+                        end = Offset(innerTl.x + innerSz.width, innerTl.y + innerSz.height),
+                    )
+                }
+
+                // 3D drop shadow inside recessed tray
+                drawRoundRect(
+                    color = Color.Black.copy(alpha = 0.22f),
+                    topLeft = innerTl + Offset(0f, pad * 0.34f),
+                    size = innerSz,
+                    cornerRadius = innerCorner,
+                )
+                drawRoundRect(
+                    brush = cubeBrush,
+                    topLeft = innerTl,
+                    size = innerSz,
+                    cornerRadius = innerCorner,
+                )
+                // Crisp subtle 3D inner bevel border
+                drawRoundRect(
+                    color = if (isVisualActive) Color(0xFFBAE6FD).copy(alpha = 0.45f) else Color(0xFF94A3B8).copy(alpha = 0.42f),
+                    topLeft = innerTl,
+                    size = innerSz,
+                    cornerRadius = innerCorner,
+                    style = Stroke(width = this.size.width * 0.022f),
+                )
+                // Top-edge specular gleam kept compact at top rim so it never washes out top-row pips
+                drawRoundRect(
+                    color = Color.White.copy(alpha = if (isVisualActive) 0.20f else 0.32f),
+                    topLeft = innerTl + Offset(pad * 0.36f, pad * 0.18f),
+                    size = Size(innerSz.width - pad * 0.72f, innerSz.height * 0.19f),
+                    cornerRadius = CornerRadius(this.size.width * 0.12f),
+                )
+
+                val pips = pipLayout[shown] ?: pipLayout[6]!!
+                val pipColor = when {
+                    isVisualActive -> Color.White
+                    shown == 6 || shown == 1 -> LudoColors.Red
+                    else -> Color(0xFF0F172A)
+                }
+                val pipShadowColor = if (isVisualActive) {
+                    Color(0xFF082F49).copy(alpha = 0.42f)
+                } else {
+                    Color.Black.copy(alpha = 0.20f)
+                }
+                val r = if (shown == 1) this.size.width * 0.112f else this.size.width * 0.080f
+                for (p in pips) {
+                    val c = Offset(p.x * this.size.width, p.y * this.size.height)
+                    drawCircle(pipShadowColor, r * 1.10f, c + Offset(0f, r * 0.16f))
+                    drawCircle(pipColor, r, c)
+                }
+            }
+        }
     }
 }
 

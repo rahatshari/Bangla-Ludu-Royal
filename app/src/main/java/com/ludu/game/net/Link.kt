@@ -88,6 +88,10 @@ class Link(
     @Volatile
     var lastRttMs: Long = 0L
 
+    /** Optional listener invoked immediately whenever a fresh [Msg.Pong] RTT sample is measured. */
+    @Volatile
+    var onRttUpdated: ((Long) -> Unit)? = null
+
     /** Timestamp (ms) of the most recent valid frame received on this link (used by Ping/Pong watchdog). */
     @Volatile
     var lastSeenMs: Long = clockMs()
@@ -99,6 +103,9 @@ class Link(
         private set
 
     val isClosed: Boolean get() = closed.get()
+
+    /** Reads the exact clock source backing [lastSeenMs] and [Msg.Ping]/[Msg.Pong] RTT deltas. */
+    fun nowClockMs(): Long = clockMs()
 
     fun touchSeen() {
         lastSeenMs = clockMs()
@@ -162,7 +169,13 @@ class Link(
                         } else if (msg is Msg.Pong && msg.ts > 0L) {
                             val sample = (clockMs() - msg.ts).coerceIn(1L, 30_000L)
                             val prev = lastRttMs
-                            lastRttMs = if (prev <= 0L) sample else ((prev * 3L + sample * 2L) / 5L)
+                            val smoothed = when {
+                                prev <= 0L -> sample
+                                sample < prev -> (prev * 2L + sample * 3L) / 5L
+                                else -> (prev * 3L + sample * 2L) / 5L
+                            }
+                            lastRttMs = smoothed
+                            onRttUpdated?.invoke(smoothed)
                         }
                         withContext(callbackDispatcher) { onMessage(msg) }
                     }

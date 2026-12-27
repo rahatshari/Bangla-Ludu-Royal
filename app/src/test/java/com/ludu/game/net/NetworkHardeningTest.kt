@@ -562,4 +562,117 @@ class NetworkHardeningTest {
             delivered,
         )
     }
+
+    @Test
+    fun onlineSameRoomReentryPersistenceAndRealtimeLinkRttCallback() = runBlocking {
+        val tempDir = java.nio.file.Files.createTempDirectory("ludu_online_rejoin_test").toFile()
+        val clock = AtomicLong(10_000L)
+        val store = com.ludu.game.data.SecureSessionStore(
+            vaultDir = tempDir,
+            cipher = com.ludu.game.data.SoftwareAesGcmVaultCipher(WifiCrypto.randomBytes(32)),
+            clockMs = clock::get,
+        )
+        try {
+            // 1. Online room setup (no 4-digit Wi-Fi PIN; uses 5-digit onlineRoomCode)
+            val registry = HostSessionRegistry(roomPin = "", clockMs = clock::get)
+            val initialLobby = PlayerColor.entries.mapIndexed { idx, c ->
+                if (idx == 0) Seat(c, "Rahat", SeatType.LOCAL, "host", isProfile = true) else Seat(c)
+            }
+            val joinOutcome = registry.handleHello(
+                msg = Msg.Hello(name = "Noyon", avatar = "👑"),
+                inActiveGame = false,
+                gamePhase = null,
+                lobbySeats = initialLobby,
+                gameSeats = emptyList(),
+            ) as HostSessionRegistry.HelloOutcome.JoinedLobby
+
+            val activeSeats = joinOutcome.updatedLobbySeats.filter { it.type != SeatType.EMPTY }
+            val rules = RuleSet.standardLudo()
+            val engine = GameEngine(rules)
+            val state = engine.roll(engine.newGame(activeSeats.map { it.color }, activeSeats.map { it.name }), 6)
+
+            // Persist Online Client Reconnect ticket & Online Host Recovery snapshot
+            val clientTicket = com.ludu.game.data.PersistedClientReconnect(
+                roomId = registry.roomId,
+                host = "",
+                port = 0,
+                pin = "",
+                clientId = joinOutcome.session.clientId,
+                reconnectToken = joinOutcome.session.reconnectToken,
+                expiresAtEpochMs = clock.get() + HostSessionRegistry.DEFAULT_TOKEN_TTL_MS,
+                savedAtEpochMs = clock.get(),
+                onlineRoomCode = "58412",
+            )
+            store.saveClientReconnect(clientTicket)
+            val loadedTicket = store.loadClientReconnect()
+            assertEquals(clientTicket, loadedTicket)
+
+            val hostSnapshot = com.ludu.game.data.PersistedHostSession(
+                registry = registry.exportSnapshot(),
+                rules = rules,
+                lobbySeats = joinOutcome.updatedLobbySeats,
+                gameSeats = activeSeats,
+                gameState = state,
+                savedAtEpochMs = clock.get(),
+                expiresAtEpochMs = clock.get() + com.ludu.game.data.SecureSessionStore.HOST_SNAPSHOT_TTL_MS,
+                onlineRoomCode = "58412",
+            )
+            assertTrue(store.saveHostSession(hostSnapshot))
+            assertNotNull(store.loadHostSession())
+
+            // Simulate client exiting / disconnecting mid-game, then returning 2 minutes later to room #58412
+            val (_, tempAiSeats) = registry.onClientDisconnected(
+                clientId = joinOutcome.session.clientId,
+                inActiveGame = true,
+                aiSuffix = "AI",
+                lobbySeats = joinOutcome.updatedLobbySeats,
+                gameSeats = activeSeats,
+            )
+            assertEquals(SeatType.AI, tempAiSeats[1].type)
+
+            clock.addAndGet(120_000L)
+            val rejoinOutcome = registry.handleHello(
+                msg = Msg.Hello(
+                    name = "Noyon",
+                    avatar = "👑",
+                    reconnectToken = loadedTicket!!.reconnectToken,
+                ),
+                inActiveGame = true,
+                gamePhase = state.phase,
+                lobbySeats = joinOutcome.updatedLobbySeats,
+                gameSeats = tempAiSeats,
+            )
+            assertTrue(rejoinOutcome is HostSessionRegistry.HelloOutcome.ReconnectedGame)
+            val restoredSeats = (rejoinOutcome as HostSessionRegistry.HelloOutcome.ReconnectedGame).updatedGameSeats
+            assertEquals(SeatType.REMOTE, restoredSeats[1].type)
+            assertEquals("Noyon", restoredSeats[1].name)
+
+            // 2. Verify Link real-time RTT callback fires immediately on Pong using Link.nowClockMs()
+            val aToBOut = PipedOutputStream()
+            val aToBIn = PipedInputStream(aToBOut, 8192)
+            val bToAOut = PipedOutputStream()
+            val bToAIn = PipedInputStream(bToAOut, 8192)
+            val linkA = Link(bToAIn, aToBOut, Closeable { aToBOut.close(); bToAIn.close() }, "rtt-a", clock::get)
+            val linkB = Link(aToBIn, bToAOut, Closeable { bToAOut.close(); aToBIn.close() }, "rtt-b", clock::get)
+            val rttDeferred = CompletableDeferred<Long>()
+            linkA.onRttUpdated = { rttDeferred.complete(it) }
+
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            try {
+                linkA.startReading(scope, {}, {}, Dispatchers.IO, Dispatchers.IO)
+                linkB.startReading(scope, { msg ->
+                    if (msg is Msg.Ping) clock.addAndGet(48L)
+                }, {}, Dispatchers.IO, Dispatchers.IO)
+                linkA.send(Msg.Ping(linkA.nowClockMs()))
+                val measured = withTimeout(3_000L) { rttDeferred.await() }
+                assertTrue("Expected realistic sub-100ms RTT sample, got $measured", measured in 1L..100L)
+            } finally {
+                linkA.close()
+                linkB.close()
+                scope.cancel()
+            }
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
 }
