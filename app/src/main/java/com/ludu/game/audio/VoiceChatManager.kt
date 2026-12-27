@@ -51,7 +51,7 @@ class VoiceChatManager(private val appContext: Context) {
                 try {
                     rtcEngine?.setEnableSpeakerphone(isSpeakerOn)
                     rtcEngine?.muteLocalAudioStream(isMuted)
-                    rtcEngine?.enableAudioVolumeIndication(350, 3, true)
+                    rtcEngine?.enableAudioVolumeIndication(500, 3, true)
                 } catch (_: Throwable) {}
             }
         }
@@ -166,7 +166,9 @@ class VoiceChatManager(private val appContext: Context) {
             isConnecting = true
             val engine = ensureEngine()
             engine.enableAudio()
-            engine.setAudioProfile(Constants.AUDIO_PROFILE_DEFAULT, Constants.AUDIO_SCENARIO_GAME_STREAMING)
+            // Low-bitrate speech codec (~16-18 kbps Opus + DTX silence suppression) so weak 2G/3G networks
+            // keep both crystal-clear voice and lag-free game turn packets.
+            engine.setAudioProfile(Constants.AUDIO_PROFILE_SPEECH_STANDARD, Constants.AUDIO_SCENARIO_GAME_STREAMING)
             engine.setDefaultAudioRoutetoSpeakerphone(isSpeakerOn)
             engine.muteLocalAudioStream(isMuted)
 

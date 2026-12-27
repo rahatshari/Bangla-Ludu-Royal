@@ -22,6 +22,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.BufferedReader
 import java.io.Closeable
+import java.io.IOException
 import java.io.InputStreamReader
 import java.io.PipedInputStream
 import java.io.PipedOutputStream
@@ -30,6 +31,8 @@ import java.net.URL
 import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+import java.util.zip.GZIPInputStream
 
 @Serializable
 data class OnlineFriend(
@@ -56,20 +59,25 @@ data class OnlineInvite(
 /**
  * Internet multiplayer transport powered by Firebase Realtime Database REST + Server-Sent Events (SSE).
  *
- * Bridges directly into the existing [HostTransport] and [Link] abstractions via [PipedInputStream] /
- * [PipedOutputStream], so the entire host-authoritative protocol (Lobby, Start, State, Intents,
- * Chat, Ping/Pong, Reconnect) works identically over the Internet without any extra Firebase SDK bloat
- * or package-name coupling.
+ * Low-network optimizations (v3.1.5):
+ *  - Persistent Keep-Alive HTTP/2 & GZIP connection pooling (reuses warm TLS sockets without per-turn handshakes).
+ *  - Single-slot `_latest` overwrite for [Msg.Delta] / [Msg.State] frames (eliminates client `DELETE` round-trips).
+ *  - Batched `PATCH` node cleanup for non-ephemeral control messages.
+ *  - 3-step exponential backoff auto-retry (`0ms -> 260ms -> 620ms`) for transient 2G/3G packet drops.
+ *  - Fast adaptive SSE stream recovery (`450ms -> 900ms -> 1500ms`).
  */
 object Online {
     private const val TAG = "LuduOnline"
     private const val PROJECT_ID = "ludu-bangla-af3cf"
-    private const val HTTP_TIMEOUT_MS = 8_000
+    private const val HTTP_TIMEOUT_MS = 7_500
     private const val SSE_READ_TIMEOUT_MS = 120_000
     private const val MAX_SEEN_IDS = 512
     private const val JOIN_MARKER_KEY = "_joined"
+    internal const val LATEST_STATE_KEY = "_latest"
     const val PRESENCE_STALE_MS = 65_000L
     const val INVITE_TTL_MS = 10_000L
+
+    private val retryBackoffMs = longArrayOf(260L, 620L)
 
     private val candidateBaseUrls = listOf(
         "https://$PROJECT_ID-default-rtdb.asia-southeast1.firebasedatabase.app",
@@ -84,7 +92,7 @@ object Online {
     private var resolvedBaseUrl: String? = null
 
     /** Bounded, thread-safe deduplication set so long matches never leak memory. */
-    private class BoundedSeenSet(private val maxSize: Int = MAX_SEEN_IDS) {
+    internal class BoundedSeenSet(private val maxSize: Int = MAX_SEEN_IDS) {
         private val set = LinkedHashSet<String>(maxSize)
 
         @Synchronized
@@ -152,7 +160,7 @@ object Online {
         try {
             val base = resolveDatabaseUrl()
             val payload = json.encodeToString(invite.copy(sentAt = System.currentTimeMillis()))
-            val (code, _) = httpJson("PUT", "$base/invites/$targetUid.json", payload)
+            val (code, _) = httpJsonWithRetry("PUT", "$base/invites/$targetUid.json", payload, maxAttempts = 2)
             code in 200..299
         } catch (_: Exception) {
             false
@@ -194,21 +202,25 @@ object Online {
     suspend fun resolveDatabaseUrl(): String = withContext(Dispatchers.IO) {
         resolvedBaseUrl?.let { return@withContext it }
         for (base in candidateBaseUrls) {
+            var conn: HttpURLConnection? = null
             try {
-                val conn = (URL("$base/.json?shallow=true").openConnection() as HttpURLConnection).apply {
+                conn = (URL("$base/.json?shallow=true").openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
                     connectTimeout = 4_500
                     readTimeout = 4_500
                     useCaches = false
+                    setRequestProperty("Connection", "keep-alive")
+                    setRequestProperty("Accept-Encoding", "gzip")
                 }
                 val code = conn.responseCode
-                conn.disconnect()
+                val raw = if (code in 200..399) conn.inputStream else conn.errorStream
+                raw?.use { it.readBytes() }
                 if (code in 200..299) {
                     resolvedBaseUrl = base
                     return@withContext base
                 }
             } catch (_: Exception) {
-                // Try next region
+                try { conn?.disconnect() } catch (_: Exception) {}
             }
         }
         throw IllegalStateException(
@@ -216,30 +228,85 @@ object Online {
         )
     }
 
+    /**
+     * Executes a JSON REST request reusing Android's warm Keep-Alive TLS socket pool
+     * (never calls `conn.disconnect()` on healthy completion, avoiding costly per-turn TLS handshakes)
+     * and transparently decodes GZIP payloads.
+     */
     private fun httpJson(method: String, fullUrl: String, body: String? = null): Pair<Int, String> {
+        val actualMethod = if (method == "PATCH") "POST" else method
         val conn = (URL(fullUrl).openConnection() as HttpURLConnection).apply {
-            requestMethod = method
+            requestMethod = actualMethod
             connectTimeout = HTTP_TIMEOUT_MS
             readTimeout = HTTP_TIMEOUT_MS
             useCaches = false
+            setRequestProperty("Connection", "keep-alive")
             setRequestProperty("Accept", "application/json")
+            setRequestProperty("Accept-Encoding", "gzip")
+            if (method == "PATCH") {
+                setRequestProperty("X-HTTP-Method-Override", "PATCH")
+            }
             if (body != null) {
                 doOutput = true
+                val bytes = body.toByteArray(Charsets.UTF_8)
+                setFixedLengthStreamingMode(bytes.size)
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
             }
         }
         return try {
             if (body != null) {
-                conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                val bytes = body.toByteArray(Charsets.UTF_8)
+                conn.outputStream.use { it.write(bytes) }
             }
             val code = conn.responseCode
-            val stream = if (code in 200..399) conn.inputStream else conn.errorStream
-            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            val rawStream = if (code in 200..399) conn.inputStream else conn.errorStream
+            val decodedStream = if (rawStream != null && "gzip".equals(conn.contentEncoding, ignoreCase = true)) {
+                GZIPInputStream(rawStream)
+            } else {
+                rawStream
+            }
+            val text = decodedStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
             code to text
-        } finally {
-            conn.disconnect()
+        } catch (e: IOException) {
+            try { conn.disconnect() } catch (_: Exception) {}
+            throw e
         }
     }
+
+    private fun isRetryableHttpCode(code: Int): Boolean =
+        code == 408 || code == 429 || code in 500..599
+
+    private suspend fun httpJsonWithRetry(
+        method: String,
+        fullUrl: String,
+        body: String? = null,
+        maxAttempts: Int = 3,
+    ): Pair<Int, String> {
+        var lastErr: Exception? = null
+        var lastRes: Pair<Int, String>? = null
+        for (attempt in 0 until maxAttempts) {
+            if (attempt > 0) {
+                delay(retryBackoffMs[(attempt - 1).coerceAtMost(retryBackoffMs.lastIndex)])
+            }
+            try {
+                val res = httpJson(method, fullUrl, body)
+                if (!isRetryableHttpCode(res.first) || attempt == maxAttempts - 1) {
+                    return res
+                }
+                lastRes = res
+            } catch (e: IOException) {
+                lastErr = e
+                if (attempt == maxAttempts - 1) throw e
+            }
+        }
+        lastRes?.let { return it }
+        throw (lastErr ?: IOException("Network request failed: $method"))
+    }
+
+    private fun batchDeleteJson(ids: List<String>): String =
+        ids.joinToString(prefix = "{", postfix = "}", separator = ",") { id ->
+            "${json.encodeToString(id)}:null"
+        }
 
     /** Connects a client to an existing online room by its 5-digit [roomCode]. */
     suspend fun connect(roomCode: String): Link = withContext(Dispatchers.IO) {
@@ -247,7 +314,7 @@ object Online {
         require(cleanCode.length in 4..6) { "সঠিক রুম কোড লিখুন" }
 
         val base = resolveDatabaseUrl()
-        val (metaCode, metaBody) = httpJson("GET", "$base/rooms/$cleanCode/meta.json")
+        val (metaCode, metaBody) = httpJsonWithRetry("GET", "$base/rooms/$cleanCode/meta.json", maxAttempts = 2)
         if (metaCode !in 200..299 || metaBody.isBlank() || metaBody.trim() == "null") {
             throw IllegalStateException("রুম কোড $cleanCode পাওয়া যায়নি")
         }
@@ -265,22 +332,38 @@ object Online {
         val outPipeWriter = PipedOutputStream(outPipeReader)
 
         val seenIds = BoundedSeenSet()
+        val lastLatestState = AtomicReference("")
         val deleteQueue = Channel<String>(capacity = 128)
 
         // Register presence under c2h so host discovers this peer immediately
-        httpJson("PUT", "$base/rooms/$cleanCode/c2h/$peerId/$JOIN_MARKER_KEY.json", System.currentTimeMillis().toString())
+        httpJsonWithRetry(
+            "PUT",
+            "$base/rooms/$cleanCode/c2h/$peerId/$JOIN_MARKER_KEY.json",
+            System.currentTimeMillis().toString(),
+        )
 
-        // Background cleanup of consumed h2c nodes so reconnect snapshots stay tiny
+        // Batched background cleanup of consumed non-ephemeral h2c nodes (`_latest` needs zero deletes!)
         scope.launch {
-            for (msgId in deleteQueue) {
+            val batch = ArrayList<String>(8)
+            for (firstId in deleteQueue) {
                 if (closed.get()) break
+                batch.clear()
+                batch.add(firstId)
+                while (batch.size < 8) {
+                    val next = deleteQueue.tryReceive().getOrNull() ?: break
+                    batch.add(next)
+                }
                 try {
-                    httpJson("DELETE", "$base/rooms/$cleanCode/h2c/$peerId/$msgId.json")
+                    if (batch.size == 1) {
+                        httpJson("DELETE", "$base/rooms/$cleanCode/h2c/$peerId/${batch[0]}.json")
+                    } else {
+                        httpJson("PATCH", "$base/rooms/$cleanCode/h2c/$peerId.json", batchDeleteJson(batch))
+                    }
                 } catch (_: Exception) {}
             }
         }
 
-        // Outgoing pump: Link.send -> POST /rooms/{code}/c2h/{peerId}.json
+        // Outgoing pump: Link.send -> POST /rooms/{code}/c2h/{peerId}.json with automatic retry
         scope.launch {
             try {
                 BufferedReader(InputStreamReader(outPipeReader, Charsets.UTF_8)).use { reader ->
@@ -288,9 +371,17 @@ object Online {
                         val line = reader.readLine() ?: break
                         if (line.isBlank()) continue
                         val payload = json.encodeToString(line)
-                        val (code, _) = httpJson("POST", "$base/rooms/$cleanCode/c2h/$peerId.json", payload)
-                        if (code !in 200..299) {
-                            Log.w(TAG, "Client POST failed HTTP $code")
+                        try {
+                            val (code, _) = httpJsonWithRetry(
+                                "POST",
+                                "$base/rooms/$cleanCode/c2h/$peerId.json",
+                                payload,
+                            )
+                            if (code !in 200..299) {
+                                Log.w(TAG, "Client POST failed HTTP $code")
+                            }
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Client POST network drop: ${e.javaClass.simpleName}")
                         }
                     }
                 }
@@ -305,12 +396,14 @@ object Online {
                 url = "$base/rooms/$cleanCode/h2c/$peerId.json",
                 isAlive = { isActive && !closed.get() },
                 onEvent = { path, data ->
-                    deliverMessageNodes(path, data, seenIds) { msgId, line ->
+                    deliverMessageNodes(path, data, seenIds, lastLatestState) { msgId, line ->
                         synchronized(inPipeWriter) {
                             inPipeWriter.write((line + "\n").toByteArray(Charsets.UTF_8))
                             inPipeWriter.flush()
                         }
-                        deleteQueue.trySend(msgId)
+                        if (msgId != LATEST_STATE_KEY) {
+                            deleteQueue.trySend(msgId)
+                        }
                     }
                 },
             )
@@ -349,6 +442,7 @@ object Online {
             val peerId: String,
             val inPipeWriter: PipedOutputStream,
             val seenIds: BoundedSeenSet,
+            val lastLatest: AtomicReference<String>,
             val close: () -> Unit,
         )
 
@@ -357,13 +451,29 @@ object Online {
         override val info: String = roomCode
 
         init {
-            // Async cleanup of consumed c2h nodes so Host SSE snapshots never grow unbounded
+            // Batched async cleanup of consumed c2h nodes so Host SSE snapshots stay tiny
             scope.launch {
-                for ((peerId, msgId) in deleteQueue) {
+                val byPeer = LinkedHashMap<String, MutableList<String>>()
+                for (first in deleteQueue) {
                     if (closed.get()) break
-                    try {
-                        httpJson("DELETE", "$baseUrl/rooms/$roomCode/c2h/$peerId/$msgId.json")
-                    } catch (_: Exception) {}
+                    byPeer.clear()
+                    byPeer.getOrPut(first.first) { ArrayList(4) }.add(first.second)
+                    var count = 1
+                    while (count < 12) {
+                        val next = deleteQueue.tryReceive().getOrNull() ?: break
+                        byPeer.getOrPut(next.first) { ArrayList(4) }.add(next.second)
+                        count++
+                    }
+                    for ((peerId, ids) in byPeer) {
+                        if (closed.get()) break
+                        try {
+                            if (ids.size == 1) {
+                                httpJson("DELETE", "$baseUrl/rooms/$roomCode/c2h/$peerId/${ids[0]}.json")
+                            } else {
+                                httpJson("PATCH", "$baseUrl/rooms/$roomCode/c2h/$peerId.json", batchDeleteJson(ids))
+                            }
+                        } catch (_: Exception) {}
+                    }
                 }
             }
 
@@ -385,9 +495,9 @@ object Online {
                 segs.isEmpty() && data is JsonObject -> {
                     for ((peerId, peerNode) in data) {
                         val bridge = getOrCreatePeer(peerId)
-                        deliverMessageNodes("/", peerNode, bridge.seenIds) { msgId, line ->
+                        deliverMessageNodes("/", peerNode, bridge.seenIds, bridge.lastLatest) { msgId, line ->
                             writeToPeer(bridge, line)
-                            deleteQueue.trySend(peerId to msgId)
+                            if (msgId != LATEST_STATE_KEY) deleteQueue.trySend(peerId to msgId)
                         }
                     }
                 }
@@ -395,9 +505,9 @@ object Online {
                 segs.size == 1 -> {
                     val peerId = segs[0]
                     val bridge = getOrCreatePeer(peerId)
-                    deliverMessageNodes("/", data, bridge.seenIds) { msgId, line ->
+                    deliverMessageNodes("/", data, bridge.seenIds, bridge.lastLatest) { msgId, line ->
                         writeToPeer(bridge, line)
-                        deleteQueue.trySend(peerId to msgId)
+                        if (msgId != LATEST_STATE_KEY) deleteQueue.trySend(peerId to msgId)
                     }
                 }
                 // Single message or marker under "/{peerId}/{msgId}"
@@ -406,9 +516,9 @@ object Online {
                     val msgId = segs[1]
                     val bridge = getOrCreatePeer(peerId)
                     if (msgId != JOIN_MARKER_KEY) {
-                        deliverMessageNodes("/$msgId", data, bridge.seenIds) { id, line ->
+                        deliverMessageNodes("/$msgId", data, bridge.seenIds, bridge.lastLatest) { id, line ->
                             writeToPeer(bridge, line)
-                            deleteQueue.trySend(peerId to id)
+                            if (id != LATEST_STATE_KEY) deleteQueue.trySend(peerId to id)
                         }
                     }
                 }
@@ -434,8 +544,10 @@ object Online {
             val outPipeWriter = PipedOutputStream(outPipeReader)
             val peerClosed = AtomicBoolean(false)
 
-            // Outgoing pump: Host Link.send -> POST /rooms/{code}/h2c/{peerId}.json
-            // Coalesces consecutive queued State frames so slow networks never stall the host!
+            // Outgoing pump:
+            //  - Ephemeral turn updates (`Msg.Delta` / `Msg.State`) overwrite `/h2c/{peerId}/_latest.json` via PUT
+            //    so slow clients immediately catch up without any `DELETE` round-trips or queue buildup!
+            //  - Control frames (`Welcome`, `Lobby`, `Start`, `Chat`, etc.) use reliable `POST`.
             scope.launch {
                 try {
                     BufferedReader(InputStreamReader(outPipeReader, Charsets.UTF_8)).use { reader ->
@@ -452,10 +564,32 @@ object Online {
                             val toSend = coalesceStateFrames(pending)
                             for (line in toSend) {
                                 if (closed.get() || peerClosed.get()) break
+                                if (isStartOrLobbyResetFrame(line)) {
+                                    // Clear any prior match's `_latest` slot before starting a new match/rematch
+                                    try {
+                                        httpJson("DELETE", "$baseUrl/rooms/$roomCode/h2c/$peerId/$LATEST_STATE_KEY.json")
+                                    } catch (_: Exception) {}
+                                }
                                 val payload = json.encodeToString(line)
-                                val (code, _) = httpJson("POST", "$baseUrl/rooms/$roomCode/h2c/$peerId.json", payload)
-                                if (code !in 200..299) {
-                                    Log.w(TAG, "Host POST to $peerId failed HTTP $code")
+                                try {
+                                    val (code, _) = if (isEphemeralStateFrame(line)) {
+                                        httpJsonWithRetry(
+                                            "PUT",
+                                            "$baseUrl/rooms/$roomCode/h2c/$peerId/$LATEST_STATE_KEY.json",
+                                            payload,
+                                        )
+                                    } else {
+                                        httpJsonWithRetry(
+                                            "POST",
+                                            "$baseUrl/rooms/$roomCode/h2c/$peerId.json",
+                                            payload,
+                                        )
+                                    }
+                                    if (code !in 200..299) {
+                                        Log.w(TAG, "Host send to $peerId failed HTTP $code")
+                                    }
+                                } catch (e: Exception) {
+                                    Log.w(TAG, "Host send to $peerId dropped: ${e.javaClass.simpleName}")
                                 }
                             }
                         }
@@ -479,6 +613,7 @@ object Online {
                 peerId = peerId,
                 inPipeWriter = inPipeWriter,
                 seenIds = BoundedSeenSet(),
+                lastLatest = AtomicReference(""),
                 close = closePeer,
             )
             val existing = peers.putIfAbsent(peerId, bridge)
@@ -513,12 +648,13 @@ object Online {
         }
 
         companion object {
-            suspend fun create(hostName: String): Host = withContext(Dispatchers.IO) {
+            suspend fun create(hostName: String, preferredCode: String = ""): Host = withContext(Dispatchers.IO) {
                 val base = resolveDatabaseUrl()
-                val code = generateRoomCode()
+                val cleanPref = preferredCode.filter { it.isDigit() }
+                val code = if (cleanPref.length in 4..6) cleanPref else generateRoomCode()
                 val safeHost = ProtocolValidator.sanitizeName(hostName, "Host")
                 val metaJson = """{"hostName":${json.encodeToString(safeHost)},"createdAt":${System.currentTimeMillis()},"active":true}"""
-                val (httpCode, errBody) = httpJson("PUT", "$base/rooms/$code/meta.json", metaJson)
+                val (httpCode, errBody) = httpJsonWithRetry("PUT", "$base/rooms/$code/meta.json", metaJson)
                 if (httpCode !in 200..299) {
                     throw IllegalStateException("অনলাইন রুম তৈরি করা যায়নি (HTTP $httpCode): $errBody")
                 }
@@ -527,13 +663,22 @@ object Online {
         }
     }
 
-    /** If multiple `State` frames are buffered back-to-back, keeps only the latest one. */
-    private fun coalesceStateFrames(lines: List<String>): List<String> {
+    internal fun isEphemeralStateFrame(line: String): Boolean =
+        line.contains("\"t\":\"delta\"") ||
+            line.contains("\"t\":\"state\"") ||
+            line.contains("\"type\":\"state\"") ||
+            line.contains("\"type\":\"com.ludu.game.net.Msg.State\"")
+
+    private fun isStartOrLobbyResetFrame(line: String): Boolean =
+        line.contains("\"t\":\"start\"") || line.contains("\"t\":\"lobby\"")
+
+    /** If multiple `State` / `Delta` frames are buffered back-to-back, keeps only the latest one. */
+    internal fun coalesceStateFrames(lines: List<String>): List<String> {
         if (lines.size <= 1) return lines
         val out = ArrayList<String>(lines.size)
         for (line in lines) {
-            val isState = line.contains("\"type\":\"state\"") || line.contains("\"type\":\"com.ludu.game.net.Msg.State\"")
-            if (isState && out.isNotEmpty() && (out.last().contains("\"type\":\"state\"") || out.last().contains("\"type\":\"com.ludu.game.net.Msg.State\""))) {
+            val isState = isEphemeralStateFrame(line)
+            if (isState && out.isNotEmpty() && isEphemeralStateFrame(out.last())) {
                 out[out.lastIndex] = line
             } else {
                 out.add(line)
@@ -543,20 +688,37 @@ object Online {
     }
 
     /** Extracts single or batched message string nodes from a Firebase SSE `put`/`patch` payload. */
-    private fun deliverMessageNodes(
+    internal fun deliverMessageNodes(
         path: String,
         data: JsonElement?,
         seenIds: BoundedSeenSet,
+        lastLatestState: AtomicReference<String>,
         onLine: (msgId: String, line: String) -> Unit,
     ) {
-        if (data == null || data.toString() == "null") return
         val cleanPath = path.trim('/')
+        if (data == null || data.toString() == "null") {
+            if (cleanPath == LATEST_STATE_KEY || cleanPath.isEmpty()) {
+                lastLatestState.set("")
+            }
+            return
+        }
         when {
             cleanPath.isEmpty() && data is JsonObject -> {
+                // Deliver non-ephemeral control messages (`Welcome`, `Start`, etc.) BEFORE `_latest`
                 for ((msgId, elem) in data) {
-                    if (msgId == JOIN_MARKER_KEY) continue
+                    if (msgId == JOIN_MARKER_KEY || msgId == LATEST_STATE_KEY) continue
                     val line = (elem as? JsonPrimitive)?.contentOrNull ?: continue
                     if (seenIds.add(msgId)) onLine(msgId, line)
+                }
+                val latestLine = (data[LATEST_STATE_KEY] as? JsonPrimitive)?.contentOrNull
+                if (!latestLine.isNullOrBlank() && lastLatestState.getAndSet(latestLine) != latestLine) {
+                    onLine(LATEST_STATE_KEY, latestLine)
+                }
+            }
+            cleanPath == LATEST_STATE_KEY && data is JsonPrimitive -> {
+                val line = data.contentOrNull ?: return
+                if (line.isNotBlank() && lastLatestState.getAndSet(line) != line) {
+                    onLine(LATEST_STATE_KEY, line)
                 }
             }
             cleanPath.isNotEmpty() && cleanPath != JOIN_MARKER_KEY && data is JsonPrimitive -> {
@@ -566,12 +728,13 @@ object Online {
         }
     }
 
-    /** Opens a resilient Firebase RTDB Server-Sent Events stream with auto-reconnect. */
+    /** Opens a resilient Firebase RTDB Server-Sent Events stream with fast adaptive auto-reconnect. */
     private suspend fun streamSse(
         url: String,
         isAlive: () -> Boolean,
         onEvent: (path: String, data: JsonElement?) -> Unit,
     ) {
+        var consecutiveDrops = 0
         while (isAlive()) {
             var conn: HttpURLConnection? = null
             try {
@@ -580,14 +743,17 @@ object Online {
                     connectTimeout = HTTP_TIMEOUT_MS
                     readTimeout = SSE_READ_TIMEOUT_MS
                     useCaches = false
+                    setRequestProperty("Connection", "keep-alive")
                     setRequestProperty("Accept", "text/event-stream")
                     setRequestProperty("Cache-Control", "no-cache")
                 }
                 val code = conn.responseCode
                 if (code !in 200..299) {
-                    delay(1_500L)
+                    consecutiveDrops++
+                    delay(if (consecutiveDrops == 1) 550L else 1_400L)
                     continue
                 }
+                consecutiveDrops = 0
                 BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { reader ->
                     var eventType = ""
                     while (isAlive()) {
@@ -612,7 +778,13 @@ object Online {
                 }
             } catch (_: Exception) {
                 if (!isAlive()) break
-                delay(1_200L)
+                consecutiveDrops++
+                val backoffMs = when (consecutiveDrops) {
+                    1 -> 450L
+                    2 -> 900L
+                    else -> 1_500L
+                }
+                delay(backoffMs)
             } finally {
                 try { conn?.disconnect() } catch (_: Exception) {}
             }

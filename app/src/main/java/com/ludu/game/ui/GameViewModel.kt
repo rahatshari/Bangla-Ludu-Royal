@@ -5,6 +5,7 @@ import android.os.SystemClock
 import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +35,7 @@ import com.ludu.game.engine.PlayerColor
 import com.ludu.game.engine.RulePreset
 import com.ludu.game.engine.RuleSet
 import com.ludu.game.net.Bt
+import com.ludu.game.net.CAP_DELTA_SYNC
 import com.ludu.game.net.HandshakeFailureException
 import com.ludu.game.net.HostSessionRegistry
 import com.ludu.game.net.HostTransport
@@ -377,6 +379,20 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     private var hostSentBye = false
     private var clientRejectedOrKicked = false
     var rushRemainingSeconds by mutableIntStateOf(0); private set
+    /** Non-null while a remote client has tapped Roll and is awaiting the host's authoritative dice value. */
+    var optimisticRollingColor by mutableStateOf<PlayerColor?>(null); private set
+    /** Smoothed live network round-trip time (ms) in Wi-Fi / Online multiplayer (`0` = not measured yet). */
+    var networkPingMs by mutableLongStateOf(0L); private set
+    /** True while an Online match is silently auto-reconnecting in the background after a brief network drop. */
+    var isResyncingNetwork by mutableStateOf(false); private set
+    private var onlineReconnectToken: String = ""
+    private var onlineAutoReconnectJob: Job? = null
+    private var optimisticRollTimeoutJob: Job? = null
+    private var lastClientActionSentMs: Long = 0L
+    private var suppressNextRollSfxForRollId: Boolean = false
+    private var pendingOptimisticBaseVersion: Int = -1
+    private var pendingOptimisticUntilMs: Long = 0L
+    private var lastBroadcastGameSeats: List<Seat> = emptyList()
     private var autoJob: Job? = null
     private var timerJob: Job? = null
     private var rushTimerJob: Job? = null
@@ -1032,7 +1048,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         screen = Screen.GAME
         persistLocalMatchIfNeeded(state)
         persistHostSessionIfNeeded(state)
-        if (mode == Mode.HOST) broadcast(Msg.Start(sanitizedActive, rules, state))
+        if (mode == Mode.HOST) {
+            lastBroadcastGameSeats = sanitizedActive
+            broadcast(Msg.Start(sanitizedActive, rules, state))
+        }
         startTurnTimer()
         startRushTimer()
         runAutomation()
@@ -1129,19 +1148,58 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     fun onRollClicked() {
         val g = game ?: return
         if (!isMyTurn || g.phase != Phase.ROLL) return
-        if (mode == Mode.CLIENT) sendToHost(Msg.Roll) else applyRoll()
+        if (mode == Mode.CLIENT) {
+            if (optimisticRollingColor != null) return
+            optimisticRollingColor = g.currentPlayer.color
+            lastClientActionSentMs = System.currentTimeMillis()
+            suppressNextRollSfxForRollId = true
+            sfx.playDiceRoll()
+            optimisticRollTimeoutJob?.cancel()
+            optimisticRollTimeoutJob = viewModelScope.launch {
+                delay(3_600L)
+                optimisticRollingColor = null
+                suppressNextRollSfxForRollId = false
+            }
+            sendToHost(Msg.Roll)
+        } else {
+            applyRoll()
+        }
     }
 
     fun onTokenClicked(choice: MoveChoice) {
         val g = game ?: return
         if (!isMyTurn || g.phase != Phase.MOVE || choice !in g.movable) return
-        if (mode == Mode.CLIENT) sendToHost(Msg.Move(choice)) else applyMove(choice, byHuman = true)
+        if (mode == Mode.CLIENT) {
+            val now = System.currentTimeMillis()
+            lastClientActionSentMs = now
+            pendingOptimisticBaseVersion = g.version
+            pendingOptimisticUntilMs = now + 2_600L
+            val predicted = engine.move(g, choice)
+            game = predicted
+            playEventFeedback(predicted, rolledNow = false)
+            startTurnTimer()
+            sendToHost(Msg.Move(choice))
+        } else {
+            applyMove(choice, byHuman = true)
+        }
     }
 
     fun onSelectPendingDie(index: Int) {
         val g = game ?: return
         if (!isMyTurn || g.phase != Phase.MOVE || index !in g.pendingDice.indices) return
-        if (mode == Mode.CLIENT) sendToHost(Msg.SelectDie(index)) else applySelectPendingDie(index)
+        if (mode == Mode.CLIENT) {
+            val now = System.currentTimeMillis()
+            lastClientActionSentMs = now
+            val predicted = engine.selectPendingDie(g, index)
+            if (predicted !== g) {
+                pendingOptimisticBaseVersion = g.version
+                pendingOptimisticUntilMs = now + 2_200L
+                game = predicted
+            }
+            sendToHost(Msg.SelectDie(index))
+        } else {
+            applySelectPendingDie(index)
+        }
     }
 
     private fun applySelectPendingDie(index: Int) {
@@ -1255,7 +1313,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             undoController.clear()
             recordMatchStats(s)
         }
-        if (mode == Mode.HOST) broadcast(Msg.State(gameSeats, s))
+        if (mode == Mode.HOST) broadcastGameState(s)
         startTurnTimer()
         runAutomation()
     }
@@ -1482,6 +1540,19 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             if (game?.version == trackedVersion && isMyTurn) {
                 sfx.playTimerExpired()
             }
+            // Clock-skew & low-network grace buffer on Host: give remote Online/Wi-Fi players an extra
+            // transit window so last-second taps on high-ping mobile data are never unfairly auto-skipped.
+            if (mode == Mode.HOST && game?.version == trackedVersion) {
+                val activeIdx = game?.current ?: -1
+                if (gameSeats.getOrNull(activeIdx)?.type == SeatType.REMOTE) {
+                    val graceMs = if (transportKind == TransportKind.ONLINE) {
+                        ONLINE_REMOTE_TIMER_GRACE_MS
+                    } else {
+                        WIFI_REMOTE_TIMER_GRACE_MS
+                    }
+                    delay(graceMs)
+                }
+            }
             triggerTimeoutAction(trackedVersion)
         }
     }
@@ -1636,7 +1707,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         )
         screen = Screen.LOBBY
         hostInfo = ""
-        if (kind == TransportKind.WIFI) {
+        networkPingMs = 0L
+        isResyncingNetwork = false
+        if (kind == TransportKind.WIFI || kind == TransportKind.ONLINE) {
             startKeepaliveLoop()
         }
         launchHostAcceptLoop(kind, roomPin)
@@ -1777,6 +1850,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         val curGame = game
         if (inGame && curGame != null) {
             persistHostSessionIfNeeded(curGame)
+            lastBroadcastGameSeats = gameSeats
             broadcast(Msg.State(gameSeats, curGame))
             runAutomation()
         } else {
@@ -1785,33 +1859,49 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Balanced LAN Ping/Pong keepalive & dead-peer watchdog (Phase 3 Section 7).
-     * Respects foreground (10s ping / 28s timeout) vs background (20s ping / 45s timeout) cadence.
+     * Balanced LAN & Online Ping/Pong keepalive, live RTT sampler, and dead-peer watchdog.
+     *  - Wi-Fi: 10s foreground / 20s background ping; 28s / 45s timeout.
+     *  - Online: ultra-light 14s foreground / 26s background ping (~25 bytes); 42s / 65s timeout.
      */
     private fun startKeepaliveLoop() {
         keepaliveJob?.cancel()
         keepaliveJob = viewModelScope.launch {
-            while (isActive && mode != Mode.LOCAL && transportKind == TransportKind.WIFI) {
-                val intervalMs = if (appInForeground) KEEPALIVE_FG_INTERVAL_MS else KEEPALIVE_BG_INTERVAL_MS
+            while (isActive && mode != Mode.LOCAL && (transportKind == TransportKind.WIFI || transportKind == TransportKind.ONLINE)) {
+                val isOnline = transportKind == TransportKind.ONLINE
+                val intervalMs = when {
+                    isOnline && appInForeground -> ONLINE_KEEPALIVE_FG_INTERVAL_MS
+                    isOnline -> ONLINE_KEEPALIVE_BG_INTERVAL_MS
+                    appInForeground -> KEEPALIVE_FG_INTERVAL_MS
+                    else -> KEEPALIVE_BG_INTERVAL_MS
+                }
                 delay(intervalMs)
-                if (!isActive || mode == Mode.LOCAL || transportKind != TransportKind.WIFI) break
+                if (!isActive || mode == Mode.LOCAL || (transportKind != TransportKind.WIFI && transportKind != TransportKind.ONLINE)) break
 
                 val now = System.currentTimeMillis()
-                val timeoutMs = if (appInForeground) KEEPALIVE_FG_TIMEOUT_MS else KEEPALIVE_BG_TIMEOUT_MS
+                val timeoutMs = when {
+                    isOnline && appInForeground -> ONLINE_KEEPALIVE_FG_TIMEOUT_MS
+                    isOnline -> ONLINE_KEEPALIVE_BG_TIMEOUT_MS
+                    appInForeground -> KEEPALIVE_FG_TIMEOUT_MS
+                    else -> KEEPALIVE_BG_TIMEOUT_MS
+                }
 
                 if (mode == Mode.HOST) {
                     val snapshot = links.toList()
+                    var maxPeerRtt = 0L
                     for (l in snapshot) {
                         if (l.isClosed) continue
+                        if (l.lastRttMs > maxPeerRtt) maxPeerRtt = l.lastRttMs
                         if (now - l.lastSeenMs > timeoutMs) {
                             l.close(Link.REASON_TIMEOUT)
                         } else if (l.clientId.isNotEmpty()) {
                             l.send(Msg.Ping(now))
                         }
                     }
+                    if (maxPeerRtt > 0L) networkPingMs = maxPeerRtt
                 } else if (mode == Mode.CLIENT) {
                     val l = clientLink ?: continue
                     if (l.isClosed) continue
+                    if (l.lastRttMs > 0L) networkPingMs = l.lastRttMs
                     if (now - l.lastSeenMs > timeoutMs) {
                         l.close(Link.REASON_TIMEOUT)
                     } else {
@@ -1829,7 +1919,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         }
         when (msg) {
             is Msg.Ping, is Msg.Pong -> {
-                // Handled at transport level in Link (lastSeenMs updated & Pong sent)
+                if (link.lastRttMs > 0L) networkPingMs = link.lastRttMs
             }
             is Msg.Hello -> {
                 if (link.clientId.isNotEmpty()) return
@@ -1846,6 +1936,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                     is HostSessionRegistry.HelloOutcome.JoinedLobby -> {
                         closeStaleLinksForClient(outcome.session.clientId, keep = link)
                         link.clientId = outcome.session.clientId
+                        link.peerCaps = msg.caps
                         seats = outcome.updatedLobbySeats
                         refreshConnectedPlayers()
                         link.send(
@@ -1866,6 +1957,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                             autoJob?.cancel()
                         }
                         link.clientId = outcome.session.clientId
+                        link.peerCaps = msg.caps
                         seats = outcome.updatedLobbySeats
                         gameSeats = outcome.updatedGameSeats
                         refreshConnectedPlayers()
@@ -1881,6 +1973,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                         val curGame = game
                         if (curGame != null) {
                             persistHostSessionIfNeeded(curGame)
+                            lastBroadcastGameSeats = gameSeats
                             link.send(Msg.Start(seats = gameSeats, rules = rules, state = curGame))
                             val others = links.filter { it !== link && !it.isClosed && it.clientId.isNotEmpty() }
                             val stateMsg = Msg.State(gameSeats, curGame)
@@ -1984,6 +2077,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             val curGame = game
             if (curGame != null) {
                 persistHostSessionIfNeeded(curGame)
+                lastBroadcastGameSeats = gameSeats
                 broadcast(Msg.State(gameSeats, curGame))
                 if (curGame.phase == Phase.OVER && rematchReadyIds.isNotEmpty()) {
                     val required = activeRematchVoterIds()
@@ -2007,6 +2101,37 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     private fun Seat.ownedBy(clientId: String) = type == SeatType.REMOTE && owner == clientId
 
     private fun broadcastLobby() = broadcast(Msg.Lobby(seats, rules))
+
+    /**
+     * Broadcasts turn updates as ultra-compact [Msg.Delta] (~120–210 bytes) to peers supporting [CAP_DELTA_SYNC]
+     * whenever [gameSeats] has not changed, falling back to full [Msg.State] on seat changes or legacy peers.
+     */
+    private fun broadcastGameState(s: GameState) {
+        val targets = links.filter { !it.isClosed && it.clientId.isNotEmpty() }
+        val seatsUnchanged = gameSeats.isNotEmpty() && gameSeats == lastBroadcastGameSeats
+        lastBroadcastGameSeats = gameSeats
+        if (targets.isEmpty()) return
+
+        val deltaMsg = if (seatsUnchanged) Msg.Delta.from(s) else null
+        var cachedFullMsg: Msg.State? = null
+        fun fullState(): Msg.State {
+            cachedFullMsg?.let { return it }
+            return Msg.State(gameSeats, s).also { cachedFullMsg = it }
+        }
+
+        viewModelScope.launch(Dispatchers.IO) {
+            if (targets.size == 1) {
+                val link = targets[0]
+                val msg = if (deltaMsg != null && (link.peerCaps and CAP_DELTA_SYNC) != 0) deltaMsg else fullState()
+                link.send(msg)
+            } else {
+                targets.forEach { link ->
+                    val msg = if (deltaMsg != null && (link.peerCaps and CAP_DELTA_SYNC) != 0) deltaMsg else fullState()
+                    launch { link.send(msg) }
+                }
+            }
+        }
+    }
 
     private fun broadcast(msg: Msg) {
         val targets = links.filter { !it.isClosed && it.clientId.isNotEmpty() }
@@ -2156,12 +2281,16 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             status = Status(R.string.online_invalid_code)
             return
         }
+        onlineAutoReconnectJob?.cancel()
+        isResyncingNetwork = false
         pendingClientEndpoint = null
+        val tokenToReuse = if (onlineRoomCode == clean) onlineReconnectToken else ""
+        if (onlineRoomCode != clean) onlineReconnectToken = ""
         transportKind = TransportKind.ONLINE
         onlineRoomCode = clean
         join(
             pin = "",
-            reconnectToken = "",
+            reconnectToken = tokenToReuse,
             connect = { Online.connect(clean) },
         )
     }
@@ -2213,20 +2342,29 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                         onlineFriends = Online.fetchOnlineFriends(myOnlineUid)
                     }
                 }
-                delay(if (inGame) 30_000L else 14_000L)
+                // Throttle presence updates to 52s during active matches so zero bandwidth competes with turns
+                delay(if (inGame) 52_000L else 14_000L)
             }
         }
         inviteListenerJob?.cancel()
         inviteListenerJob = viewModelScope.launch {
-            Online.observeInvites(
-                myUid = myOnlineUid,
-                isAlive = { isActive && appInForeground },
-                onInvite = { inv ->
-                    viewModelScope.launch(Dispatchers.Main) {
-                        handleIncomingInvite(inv)
-                    }
-                },
-            )
+            while (isActive && appInForeground) {
+                // Suspend background invite SSE stream during active gameplay to save bandwidth on 2G/3G networks
+                if (screen == Screen.GAME) {
+                    delay(2_500L)
+                    continue
+                }
+                Online.observeInvites(
+                    myUid = myOnlineUid,
+                    isAlive = { isActive && appInForeground && screen != Screen.GAME },
+                    onInvite = { inv ->
+                        viewModelScope.launch(Dispatchers.Main) {
+                            handleIncomingInvite(inv)
+                        }
+                    },
+                )
+                delay(1_200L)
+            }
         }
     }
 
@@ -2354,6 +2492,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         connecting = true
         hostSentBye = false
         clientRejectedOrKicked = false
+        networkPingMs = 0L
         stopDiscovery()
         viewModelScope.launch {
             val link = try {
@@ -2387,7 +2526,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             clientLink = link
             myClientId = ""
             seats = defaultSeats()
-            if (transportKind == TransportKind.WIFI) {
+            if (transportKind == TransportKind.WIFI || transportKind == TransportKind.ONLINE) {
                 startKeepaliveLoop()
             }
             link.startReading(viewModelScope, { onClientMessage(it) }, { onClientClosed(link) })
@@ -2397,6 +2536,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                     avatar = playerAvatar,
                     pin = pin,
                     reconnectToken = reconnectToken,
+                    caps = CAP_DELTA_SYNC,
                 ),
             )
         }
@@ -2409,12 +2549,18 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         }
         when (msg) {
             is Msg.Ping, is Msg.Pong -> {
-                // Handled at transport level in Link
+                clientLink?.lastRttMs?.takeIf { it > 0L }?.let { networkPingMs = it }
             }
             is Msg.Welcome -> {
                 connecting = false
                 myClientId = msg.clientId
-                if (transportKind == TransportKind.WIFI && msg.reconnectToken.isNotEmpty()) {
+                val wasSilentResync = isResyncingNetwork
+                isResyncingNetwork = false
+                onlineAutoReconnectJob?.cancel()
+                onlineAutoReconnectJob = null
+                if (transportKind == TransportKind.ONLINE && msg.reconnectToken.isNotEmpty()) {
+                    onlineReconnectToken = msg.reconnectToken
+                } else if (transportKind == TransportKind.WIFI && msg.reconnectToken.isNotEmpty()) {
                     val ep = pendingClientEndpoint ?: reconnectTarget?.let { it.host to it.port }
                     val pinToSave = joinPin.ifEmpty { reconnectTarget?.pin.orEmpty() }
                     if (ep != null && RoomSecurity.isWellFormedPin(pinToSave)) {
@@ -2436,7 +2582,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                         persistClientReconnectAsync(updatedTarget)
                     }
                 }
-                if (msg.reconnected) {
+                if (wasSilentResync) {
+                    status = Status(R.string.net_resynced_toast)
+                } else if (msg.reconnected) {
                     status = Status(R.string.player_reconnected, playerName)
                 } else if (screen != Screen.GAME && screen != Screen.RULES) {
                     screen = Screen.LOBBY
@@ -2448,6 +2596,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                     return
                 }
                 connecting = false
+                isResyncingNetwork = false
                 seats = msg.seats
                 isTeamLuduSession = msg.rules.teamPlay &&
                     (
@@ -2470,6 +2619,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                     return
                 }
                 connecting = false
+                isResyncingNetwork = false
+                optimisticRollTimeoutJob?.cancel()
+                optimisticRollingColor = null
+                suppressNextRollSfxForRollId = false
+                pendingOptimisticBaseVersion = -1
                 isTeamLuduSession = msg.rules.teamPlay
                 rules = msg.rules
                 engine = GameEngine(msg.rules)
@@ -2478,7 +2632,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 matchStatsRecorded = msg.state.phase == Phase.OVER
                 rematchReadyIds = emptySet()
                 rematchTotalCount = 0
-                if (msg.state.phase == Phase.OVER) clearClientReconnectState()
+                if (msg.state.phase == Phase.OVER) {
+                    onlineReconnectToken = ""
+                    clearClientReconnectState()
+                }
                 undoController.clear()
                 chatBubbles.clear()
                 if (screen != Screen.RULES) screen = Screen.GAME else screenBeforeRules = Screen.GAME
@@ -2492,21 +2649,17 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                     clientLink?.close("invalid_state")
                     return
                 }
-                val prevRollId = game?.rollId ?: 0
-                val prevVer = game?.version ?: -1
-                gameSeats = msg.seats
-                game = msg.state
-                if (msg.state.version != prevVer) {
-                    playEventFeedback(msg.state, rolledNow = msg.state.rollId != prevRollId)
+                applyAuthoritativeClientState(newSeats = msg.seats, authState = msg.state)
+            }
+            is Msg.Delta -> {
+                val activeSeats = gameSeats
+                if (!ProtocolValidator.isValidActiveSeats(activeSeats)) return
+                val reconstructed = msg.toGameState(seats = activeSeats, previousPlayers = game?.players)
+                if (reconstructed == null || !ProtocolValidator.isValidGameState(reconstructed, activeSeats.size)) {
+                    clientLink?.close("invalid_delta")
+                    return
                 }
-                if (msg.state.phase == Phase.OVER) {
-                    clearClientReconnectState()
-                    if (!matchStatsRecorded) {
-                        matchStatsRecorded = true
-                        recordMatchStats(msg.state)
-                    }
-                }
-                startTurnTimer()
+                applyAuthoritativeClientState(newSeats = activeSeats, authState = reconstructed)
             }
             is Msg.Chat -> {
                 showChatBubble(
@@ -2519,6 +2672,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             }
             is Msg.Kicked -> {
                 connecting = false
+                isResyncingNetwork = false
+                onlineReconnectToken = ""
                 clientRejectedOrKicked = true
                 clearClientReconnectState()
                 status = Status(R.string.kicked_by_host)
@@ -2526,8 +2681,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             }
             is Msg.Reject -> {
                 connecting = false
+                isResyncingNetwork = false
                 clientRejectedOrKicked = true
                 if (msg.reason in TERMINAL_REJECT_REASONS) {
+                    onlineReconnectToken = ""
                     clearClientReconnectState()
                 }
                 status = Status(
@@ -2552,6 +2709,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             }
             is Msg.Bye -> {
                 hostSentBye = true
+                isResyncingNetwork = false
+                onlineReconnectToken = ""
                 clearClientReconnectState()
                 status = Status(R.string.host_left)
             }
@@ -2559,10 +2718,95 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Reconciles an incoming authoritative [GameState] (from [Msg.State] or [Msg.Delta]) with any
+     * local optimistic prediction so matching moves never replay hop animations or duplicate audio,
+     * while measuring instant turn RTT for the network signal indicator.
+     */
+    private fun applyAuthoritativeClientState(newSeats: List<Seat>, authState: GameState) {
+        val now = System.currentTimeMillis()
+        // Ignore stale pre-move echo that was already in transit when the user tapped a token locally
+        if (pendingOptimisticBaseVersion >= 0 &&
+            authState.version == pendingOptimisticBaseVersion &&
+            now < pendingOptimisticUntilMs
+        ) {
+            return
+        }
+        if (authState.version > pendingOptimisticBaseVersion || now >= pendingOptimisticUntilMs) {
+            pendingOptimisticBaseVersion = -1
+        }
+
+        if (lastClientActionSentMs > 0L) {
+            val rtt = (now - lastClientActionSentMs).coerceIn(1L, 15_000L)
+            lastClientActionSentMs = 0L
+            networkPingMs = if (networkPingMs <= 0L) rtt else ((networkPingMs * 2L + rtt) / 3L)
+        } else {
+            clientLink?.lastRttMs?.takeIf { it > 0L }?.let { networkPingMs = it }
+        }
+
+        optimisticRollTimeoutJob?.cancel()
+        val wasOptimisticRolling = optimisticRollingColor != null
+        optimisticRollingColor = null
+
+        val prevGame = game
+        val prevRollId = prevGame?.rollId ?: 0
+        val prevVer = prevGame?.version ?: -1
+        val seatsChanged = newSeats != gameSeats
+        val predictionMismatch = authState.version == prevVer && prevGame != null && (
+            authState.current != prevGame.current ||
+                authState.phase != prevGame.phase ||
+                authState.dice != prevGame.dice ||
+                authState.activeDieIndex != prevGame.activeDieIndex ||
+                authState.players.map { it.tokens } != prevGame.players.map { it.tokens }
+            )
+
+        gameSeats = newSeats
+        game = authState
+
+        val rolledNow = authState.rollId != prevRollId
+        val playRollAudio = rolledNow && !suppressNextRollSfxForRollId
+        if (rolledNow || !wasOptimisticRolling) {
+            suppressNextRollSfxForRollId = false
+        }
+
+        if (authState.version != prevVer || predictionMismatch) {
+            playEventFeedback(authState, rolledNow = playRollAudio)
+            startTurnTimer()
+        } else if (seatsChanged) {
+            startTurnTimer()
+        }
+
+        if (authState.phase == Phase.OVER) {
+            onlineReconnectToken = ""
+            clearClientReconnectState()
+            if (!matchStatsRecorded) {
+                matchStatsRecorded = true
+                recordMatchStats(authState)
+            }
+        }
+    }
+
     private fun onClientClosed(link: Link) {
         if (clientLink !== link) return
         clientLink = null
+        // If a silent Online auto-reconnect loop is already managing retries, let it continue undisturbed
+        if (onlineAutoReconnectJob?.isActive == true) return
+
         val wasJoined = myClientId.isNotEmpty()
+        val canAutoReconnectOnline = wasJoined &&
+            transportKind == TransportKind.ONLINE &&
+            onlineRoomCode.isNotEmpty() &&
+            onlineReconnectToken.isNotEmpty() &&
+            !hostSentBye &&
+            !clientRejectedOrKicked &&
+            game?.phase != Phase.OVER &&
+            (screen == Screen.GAME || screen == Screen.LOBBY || screen == Screen.RULES)
+
+        if (canAutoReconnectOnline) {
+            startSilentOnlineAutoReconnect()
+            return
+        }
+
         val canOfferWifiReconnect = wasJoined &&
             transportKind == TransportKind.WIFI &&
             reconnectTarget != null &&
@@ -2596,6 +2840,70 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Silently re-establishes an Online match connection in the background across mobile data drops
+     * or Wi-Fi <-> 4G/3G handoffs without kicking the player off the board!
+     */
+    private fun startSilentOnlineAutoReconnect() {
+        val code = onlineRoomCode
+        if (code.isEmpty() || onlineReconnectToken.isEmpty()) return
+        keepaliveJob?.cancel()
+        isResyncingNetwork = true
+        onlineAutoReconnectJob?.cancel()
+        onlineAutoReconnectJob = viewModelScope.launch {
+            for (waitMs in ONLINE_AUTO_RECONNECT_DELAYS_MS) {
+                delay(waitMs)
+                if (!isActive || mode != Mode.CLIENT || hostSentBye || clientRejectedOrKicked) break
+                val tokenToUse = onlineReconnectToken
+                if (tokenToUse.isEmpty()) break
+
+                val newLink = try {
+                    Online.connect(code)
+                } catch (_: Exception) {
+                    null
+                } ?: continue
+
+                if (!isActive || mode != Mode.CLIENT) {
+                    newLink.close("cancelled")
+                    break
+                }
+                clientLink = newLink
+                startKeepaliveLoop()
+                newLink.startReading(viewModelScope, { onClientMessage(it) }, { onClientClosed(newLink) })
+                newLink.send(
+                    Msg.Hello(
+                        name = playerName,
+                        avatar = playerAvatar,
+                        pin = "",
+                        reconnectToken = tokenToUse,
+                        caps = CAP_DELTA_SYNC,
+                    ),
+                )
+
+                // Wait up to 4.5s for Host's rotated Msg.Welcome (which clears isResyncingNetwork)
+                var waited = 0L
+                while (isActive && isResyncingNetwork && !newLink.isClosed && !clientRejectedOrKicked && waited < 4_500L) {
+                    delay(180L)
+                    waited += 180L
+                }
+                if (!isResyncingNetwork) {
+                    return@launch
+                }
+                if (clientLink === newLink) clientLink = null
+                newLink.close("resync_retry")
+                if (clientRejectedOrKicked || hostSentBye) break
+            }
+
+            if (isResyncingNetwork) {
+                isResyncingNetwork = false
+                if (status == null) {
+                    status = Status(R.string.connection_timeout)
+                }
+                leave(preserveReconnect = false, wipeDiskSession = true, targetScreen = Screen.ONLINE_HUB)
+            }
+        }
+    }
+
     private fun sendToHost(msg: Msg) {
         val l = clientLink ?: return
         viewModelScope.launch { l.send(msg) }
@@ -2615,6 +2923,20 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         targetScreen: Screen = Screen.HOME,
     ) {
         val wasHost = mode == Mode.HOST
+        onlineAutoReconnectJob?.cancel()
+        onlineAutoReconnectJob = null
+        optimisticRollTimeoutJob?.cancel()
+        optimisticRollTimeoutJob = null
+        optimisticRollingColor = null
+        suppressNextRollSfxForRollId = false
+        pendingOptimisticBaseVersion = -1
+        lastClientActionSentMs = 0L
+        lastBroadcastGameSeats = emptyList()
+        isResyncingNetwork = false
+        networkPingMs = 0L
+        if (!preserveReconnect) {
+            onlineReconnectToken = ""
+        }
         autoJob?.cancel()
         timerJob?.cancel()
         rushTimerJob?.cancel()
@@ -2689,10 +3011,17 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         private const val MOVE_DELAY = 820L
         private const val RECONNECT_AI_GRACE_MS = 3_500L
         private const val HOST_RECOVERY_GRACE_MS = 8_000L
+        private const val ONLINE_REMOTE_TIMER_GRACE_MS = 1_800L
+        private const val WIFI_REMOTE_TIMER_GRACE_MS = 500L
         private const val KEEPALIVE_FG_INTERVAL_MS = 10_000L
         private const val KEEPALIVE_BG_INTERVAL_MS = 20_000L
         private const val KEEPALIVE_FG_TIMEOUT_MS = 28_000L
         private const val KEEPALIVE_BG_TIMEOUT_MS = 45_000L
+        private const val ONLINE_KEEPALIVE_FG_INTERVAL_MS = 14_000L
+        private const val ONLINE_KEEPALIVE_BG_INTERVAL_MS = 26_000L
+        private const val ONLINE_KEEPALIVE_FG_TIMEOUT_MS = 42_000L
+        private const val ONLINE_KEEPALIVE_BG_TIMEOUT_MS = 65_000L
+        private val ONLINE_AUTO_RECONNECT_DELAYS_MS = longArrayOf(650L, 1_400L, 2_500L, 4_000L, 6_000L, 8_000L)
         private val TERMINAL_REJECT_REASONS = setOf(
             RejectReason.KICKED,
             RejectReason.RECONNECT_FAILED,

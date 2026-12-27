@@ -80,6 +80,14 @@ class Link(
     @Volatile
     var clientId: String = ""
 
+    /** Protocol capability bitmask advertised by peer in [Msg.Hello.caps] (host side). */
+    @Volatile
+    var peerCaps: Int = 0
+
+    /** Exponentially smoothed Ping/Pong round-trip latency in milliseconds (`0` = not measured yet). */
+    @Volatile
+    var lastRttMs: Long = 0L
+
     /** Timestamp (ms) of the most recent valid frame received on this link (used by Ping/Pong watchdog). */
     @Volatile
     var lastSeenMs: Long = clockMs()
@@ -148,9 +156,13 @@ class Link(
                         }
                         consecutiveMalformed = 0
                         touchSeen()
-                        // Auto-respond to Ping at transport level for low-latency keepalive
+                        // Auto-respond to Ping & measure live RTT on Pong at transport level
                         if (msg is Msg.Ping) {
                             send(Msg.Pong(msg.ts))
+                        } else if (msg is Msg.Pong && msg.ts > 0L) {
+                            val sample = (clockMs() - msg.ts).coerceIn(1L, 30_000L)
+                            val prev = lastRttMs
+                            lastRttMs = if (prev <= 0L) sample else ((prev * 3L + sample * 2L) / 5L)
                         }
                         withContext(callbackDispatcher) { onMessage(msg) }
                     }

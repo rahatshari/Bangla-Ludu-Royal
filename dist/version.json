@@ -1,7 +1,7 @@
 {
-  "versionCode": 30104,
-  "versionName": "3.1.4",
+  "versionCode": 30105,
+  "versionName": "3.1.5",
   "apkUrl": "https://github.com/rahatshari/Bangla-Ludu-Royal/releases/latest/download/Bangla-Ludu-Royal.apk",
-  "notesBn": "v3.1.4: কাস্টম টিম লুডু (২ বনাম ২) মোডে লুডু স্টার স্টাইলে প্রত্যেক প্লেয়ারের কার্ডের সাথে মিনি ৩ডি ডাইস ট্রে, ৮টি অরিজিনাল ৬০ FPS ৩ডি অ্যানিমেটেড ইমোজি (হাসি, কান্না, রাগ, অবাক, কুল ও ভালোবাসা), কম্পিউটারের সাথে জিতলে বাকি বটদের খেলার অপেক্ষা ছাড়াই সাথে সাথে ফলাফল, এবং মানুষের মতো উচ্চ বুদ্ধিমত্তার ট্রেনড AI বট!",
-  "notesEn": "v3.1.4: Added Ludo Star-style per-player floating mini 3D dice tray for Custom Team Ludo (2v2), 8 bespoke 60fps procedural 3D Animated Emojis (laughing with flying tears, ROFL, waterfall crying, sad teardrop, angry steam, shocked, glinting cool sunglasses, and beating heart-eyes), instant victory podium once human wins against AI bots, and upgraded human-like tactical AI engine."
+  "notesBn": "v3.1.5: দুর্বল নেটওয়ার্কে (2G/3G) আল্ট্রা-স্মুথ অনলাইন খেলা — ৯০%+ কম ডেটার Delta সিঙ্ক ও সিঙ্গেল-স্লট ওভাররাইট, ০ms অপটিমিস্টিক ছক্কা ও গুটি চাল, নেট ড্রপ হলে বোর্ডেই সাইলেন্ট অটো-রিকানেক্ট, লাইভ পিং সিগন্যাল বার, লো-বিটরেট ভয়েস চ্যাট, ব্যাটারি সাশ্রয় এবং APK সাইজ ৮২ MB থেকে কমে মাত্র ২১ MB (~৭৫% ছোট)!",
+  "notesEn": "v3.1.5: Ultra-smooth low-network (2G/3G) online multiplayer — 90%+ smaller Delta sync & single-slot overwrite, 0ms optimistic dice & pawn prediction, silent in-match auto-reconnect, live 3-bar ping badge, low-bitrate speech voice profile, 0% idle GPU battery drain, and 75% smaller APK (82 MB -> 21 MB)!"
 }

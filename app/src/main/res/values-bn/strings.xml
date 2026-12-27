@@ -407,4 +407,6 @@
     <string name="mode_card_wifi_bt">ওয়াইফাই ও ব্লুটুথ</string>
     <string name="mp_hub_nearby_title">ওয়াইফাই ও ব্লুটুথ (কাছাকাছি)</string>
     <string name="online_code_btn_short">🔑 কোড দিয়ে যোগ দিন</string>
+    <string name="net_resyncing_short">রিসিঙ্ক…</string>
+    <string name="net_resynced_toast">নেটওয়ার্ক পুনরায় যুক্ত হয়েছে!</string>
 </resources>

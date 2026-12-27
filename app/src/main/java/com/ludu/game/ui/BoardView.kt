@@ -693,24 +693,34 @@ fun LudoBoard(
         }
     }.toMap()
 
-    // Read pulseState & sparkleAngle ONLY inside DrawScope so infinite animations cause 0 Compose recompositions!
-    val pulseTransition = rememberInfiniteTransition(label = "pulse")
-    val pulseState = pulseTransition.animateFloat(
-        initialValue = 0.25f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(520, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "pulseVal",
-    )
-    val sparkleAngleState = pulseTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(2200, easing = LinearEasing), RepeatMode.Restart),
-        label = "sparkleAngle",
-    )
-
     val showMovable = interactive && state.phase == Phase.MOVE && !isAnimatingMove
     val movable = remember(showMovable, state.movable) {
         if (showMovable) state.movable.map { TokenKey(it.player, it.token) }.toSet() else emptySet()
+    }
+    val hasMovable = movable.isNotEmpty()
+
+    // Activate 60fps pulse & sparkle clock ONLY while at least one token is movable — 0% idle GPU/battery drain!
+    val pulseState = if (hasMovable) {
+        val pulseTransition = rememberInfiniteTransition(label = "pulse")
+        pulseTransition.animateFloat(
+            initialValue = 0.25f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(520, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "pulseVal",
+        )
+    } else {
+        null
+    }
+    val sparkleAngleState = if (hasMovable) {
+        val sparkleTransition = rememberInfiniteTransition(label = "sparkle")
+        sparkleTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(2200, easing = LinearEasing), RepeatMode.Restart),
+            label = "sparkleAngle",
+        )
+    } else {
+        null
     }
     val activeColors = remember(state.players) { state.players.map { it.color }.toSet() }
 
@@ -780,8 +790,8 @@ fun LudoBoard(
                     onDrawBehind {
                         val activeTurnColor = state.currentPlayer.color
 
-                        // 1. Read Animatable states strictly inside Draw Phase (0 Composition/Layout invalidations!)
-                        val pulse = pulseState.value
+                        // 1. Read continuous Animatable states strictly when needed (0 idle redraws!)
+                        val pulse = if (hasMovable) (pulseState?.value ?: 0.5f) else 0f
                         val drawTokens: List<TokenDraw>
                         var trailSpec: Pair<MoveAnimSpec, Float>? = null
 
@@ -853,21 +863,23 @@ fun LudoBoard(
 
                         // 3. Selection Tap Feedback Ripple
                         val selCenter = selectionCenter
-                        val selProg = selectionRipple.value
-                        if (selCenter != null && selProg < 1f) {
-                            val scPx = Offset(selCenter.x * cell, selCenter.y * cell)
-                            val sAlpha = (1f - selProg).coerceIn(0f, 1f)
-                            drawCircle(
-                                color = selectionColor.copy(alpha = sAlpha * 0.45f),
-                                radius = cell * (0.35f + selProg * 0.65f),
-                                center = scPx,
-                            )
-                            drawCircle(
-                                color = Color.White.copy(alpha = sAlpha * 0.9f),
-                                radius = cell * (0.38f + selProg * 0.68f),
-                                center = scPx,
-                                style = Stroke(cell * 0.06f),
-                            )
+                        if (selCenter != null) {
+                            val selProg = selectionRipple.value
+                            if (selProg < 1f) {
+                                val scPx = Offset(selCenter.x * cell, selCenter.y * cell)
+                                val sAlpha = (1f - selProg).coerceIn(0f, 1f)
+                                drawCircle(
+                                    color = selectionColor.copy(alpha = sAlpha * 0.45f),
+                                    radius = cell * (0.35f + selProg * 0.65f),
+                                    center = scPx,
+                                )
+                                drawCircle(
+                                    color = Color.White.copy(alpha = sAlpha * 0.9f),
+                                    radius = cell * (0.38f + selProg * 0.68f),
+                                    center = scPx,
+                                    style = Stroke(cell * 0.06f),
+                                )
+                            }
                         }
 
                         // 4. Draw 3D Pawns sorted by Z-priority
@@ -879,8 +891,8 @@ fun LudoBoard(
                                 else -> 1
                             }
                         }
-                        val timerFrac = turnTimerFraction().coerceIn(0f, 1f)
-                        val sparkleDeg = sparkleAngleState.value
+                        val timerFrac = if (hasMovable) turnTimerFraction().coerceIn(0f, 1f) else 0f
+                        val sparkleDeg = if (hasMovable) (sparkleAngleState?.value ?: 0f) else 0f
                         for (td in ordered) {
                             val isMovable = td.key in movable
                             val isPartnerMovable = isMovable && rules.teamPlay && td.key.player != state.current
@@ -898,8 +910,9 @@ fun LudoBoard(
 
                         // 5. Capture / Home burst particle ring (fires strictly upon landing!)
                         val bc = burstCenter
-                        val bp = burstProgress.value
-                        if (bc != null && bp < 1f) {
+                        if (bc != null) {
+                            val bp = burstProgress.value
+                            if (bp < 1f) {
                             val centerPx = Offset(bc.x * cell, bc.y * cell)
                             val alpha = (1f - bp).coerceIn(0f, 1f)
                             drawCircle(
@@ -919,6 +932,7 @@ fun LudoBoard(
                                     strokeWidth = cell * 0.08f,
                                     cap = StrokeCap.Round,
                                 )
+                            }
                             }
                         }
                     }
@@ -1271,25 +1285,42 @@ fun Dice(
     enabled: Boolean,
     onClick: () -> Unit,
     size: Dp = 64.dp,
+    isOptimisticRolling: Boolean = false,
 ) {
     var shown by remember { mutableIntStateOf(if (value in 1..6) value else 6) }
     var lastSeenRollId by remember { mutableIntStateOf(rollId) }
+    var didOptimisticSpin by remember { mutableStateOf(false) }
     val rotation = remember { Animatable(0f) }
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
-    LaunchedEffect(rollId, value) {
-        if (rollId > lastSeenRollId && rollId > 0) {
-            lastSeenRollId = rollId
-            rotation.snapTo(0f)
-            repeat(4) {
+    LaunchedEffect(isOptimisticRolling, rollId, value) {
+        if (isOptimisticRolling) {
+            didOptimisticSpin = true
+            while (true) {
                 shown = Random.nextInt(1, 7)
-                rotation.animateTo(rotation.value + 90f, tween(30))
+                rotation.animateTo(rotation.value + 90f, tween(45, easing = LinearEasing))
             }
-            shown = if (value in 1..6) value else 6
-            rotation.snapTo(0f)
-        } else {
+        } else if (rollId > lastSeenRollId && rollId > 0) {
             lastSeenRollId = rollId
+            if (didOptimisticSpin) {
+                // Already spun during network transit — settle crisply directly onto the authoritative face!
+                didOptimisticSpin = false
+                shown = if (value in 1..6) value else 6
+                rotation.snapTo(0f)
+            } else {
+                rotation.snapTo(0f)
+                repeat(4) {
+                    shown = Random.nextInt(1, 7)
+                    rotation.animateTo(rotation.value + 90f, tween(30))
+                }
+                shown = if (value in 1..6) value else 6
+                rotation.snapTo(0f)
+            }
+        } else {
+            didOptimisticSpin = false
+            lastSeenRollId = rollId
+            rotation.snapTo(0f)
             if (value in 1..6) {
                 shown = value
             }

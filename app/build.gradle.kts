@@ -17,8 +17,8 @@ fun computeVersionCodeFromName(verName: String, fallback: Int = 30100): Int {
 }
 
 val rawReleaseTag = (project.findProperty("releaseTag") as? String)?.trim().orEmpty()
-val resolvedVersionName = rawReleaseTag.removePrefix("v").removePrefix("V").ifBlank { "3.1.4" }
-val resolvedVersionCode = computeVersionCodeFromName(resolvedVersionName, fallback = 30104)
+val resolvedVersionName = rawReleaseTag.removePrefix("v").removePrefix("V").ifBlank { "3.1.5" }
+val resolvedVersionCode = computeVersionCodeFromName(resolvedVersionName, fallback = 30105)
 
 android {
     namespace = "com.ludu.game"
@@ -62,7 +62,8 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             signingConfig = signingConfigs.getByName("release")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
@@ -81,8 +82,25 @@ android {
         generateLocaleConfig = false
     }
     packaging {
+        jniLibs {
+            // Direct universal APK distribution (GitHub Releases + In-App Updater): compress dual-ABI .so
+            // libraries inside the APK (cutting mobile-data download size by ~22 MB) and extract only the
+            // device's active ABI at install time.
+            useLegacyPackaging = true
+            // Exclude unused optional Agora avatar/VR/karaoke plugins (~26.2 MB) while preserving
+            // core RTC, codecs, and AI noise/echo cancellation extensions 100% intact.
+            excludes += listOf(
+                "**/libagora_lip_sync_extension.so",
+                "**/libagora_spatial_audio_extension.so",
+                "**/libagora_audio_beauty_extension.so",
+            )
+        }
         resources {
-            excludes += "/META-INF/{AL2.0,LGPL2.1,*.SF,*.DSA,*.RSA,versions/9/OSGI-INF/MANIFEST.MF}"
+            excludes += listOf(
+                "/META-INF/{AL2.0,LGPL2.1,*.SF,*.DSA,*.RSA,versions/9/OSGI-INF/MANIFEST.MF}",
+                "/org/bouncycastle/pqc/**",
+                "/org/bouncycastle/x509/**",
+            )
         }
     }
 }

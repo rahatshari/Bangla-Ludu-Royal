@@ -407,4 +407,6 @@
     <string name="mode_card_wifi_bt">Wi-Fi &amp; Bluetooth</string>
     <string name="mp_hub_nearby_title">Wi-Fi &amp; Bluetooth</string>
     <string name="online_code_btn_short">🔑 Join by Code</string>
+    <string name="net_resyncing_short">Syncing…</string>
+    <string name="net_resynced_toast">Network reconnected!</string>
 </resources>

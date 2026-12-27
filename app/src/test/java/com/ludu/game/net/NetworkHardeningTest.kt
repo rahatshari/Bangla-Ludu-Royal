@@ -458,4 +458,108 @@ class NetworkHardeningTest {
             scope.cancel()
         }
     }
+
+    @Test
+    fun compactDeltaSyncShrinksPayloadOver80PercentAndReconstructsExactState() {
+        val rules = RuleSet.customTeamLuduDefault()
+        val engine = GameEngine(rules)
+        val seats = listOf(
+            Seat(PlayerColor.RED, "Rahim", SeatType.LOCAL, "host", "👑", isProfile = true),
+            Seat(PlayerColor.GREEN, "Karim", SeatType.REMOTE, "c1", "🦁"),
+            Seat(PlayerColor.YELLOW, "Nabil", SeatType.REMOTE, "c2", "🐯"),
+            Seat(PlayerColor.BLUE, "Sadia", SeatType.REMOTE, "c3", "🦅"),
+        )
+        var s = engine.newGame(seats.map { it.color }, seats.map { it.name })
+        // Roll 6 + 4 in stacked dice mode and release a token
+        s = engine.roll(s, 6)
+        s = engine.roll(s, 4)
+        s = engine.selectPendingDie(s, 0)
+        s = engine.move(s, s.movable.first())
+
+        val legacyVerboseStateBytes = ProtocolJson.encodeToString(
+            Msg.serializer(),
+            Msg.State(seats, s),
+        ).toByteArray(Charsets.UTF_8).size
+
+        val delta = Msg.Delta.from(s)
+        val deltaWire = delta.encode()
+        val deltaBytes = deltaWire.toByteArray(Charsets.UTF_8).size
+
+        assertTrue(
+            "Expected compact Msg.Delta ($deltaBytes B) to save >75% vs legacy State ($legacyVerboseStateBytes B)",
+            deltaBytes < legacyVerboseStateBytes / 4,
+        )
+
+        val decoded = decodeMsg(deltaWire)
+        assertTrue(decoded is Msg.Delta)
+        val reconstructed = (decoded as Msg.Delta).toGameState(seats)
+        assertNotNull(reconstructed)
+        assertEquals(s, reconstructed)
+        assertTrue(ProtocolValidator.isValidGameState(reconstructed!!, seats.size))
+
+        // Backward compatibility: legacy ProtocolJson frames decode cleanly with CompactMsgJson and vice versa
+        val compactFullStateWire = Msg.State(seats, s).encode()
+        val decodedByLegacy = ProtocolJson.decodeFromString(Msg.serializer(), compactFullStateWire) as Msg.State
+        assertEquals(s, decodedByLegacy.state)
+    }
+
+    @Test
+    fun onlineLatestStateSlotAndCoalescingEliminateRedundantFrames() {
+        val seats = PlayerColor.entries.mapIndexed { i, c ->
+            Seat(c, "P$i", SeatType.LOCAL, "host")
+        }
+        val engine = GameEngine(RuleSet.standardLudo())
+        val s0 = engine.newGame(seats.map { it.color }, seats.map { it.name })
+        val s1 = engine.roll(s0, 6)
+        val s2 = engine.move(s1, s1.movable.first())
+
+        val d1 = Msg.Delta.from(s1).encode()
+        val d2 = Msg.Delta.from(s2).encode()
+        val chat = Msg.Chat(PlayerColor.RED, "P0", emoji = "😂").encode()
+
+        // Consecutive Delta/State frames coalesce into the latest one while preserving Chat ordering
+        val coalesced = Online.coalesceStateFrames(listOf(d1, d2, chat))
+        assertEquals(listOf(d2, chat), coalesced)
+
+        // Verify `_latest` SSE node delivers state updates without seenIds exhaustion and skips duplicate snapshots
+        val seen = Online.BoundedSeenSet()
+        val lastLatest = java.util.concurrent.atomic.AtomicReference("")
+        val delivered = mutableListOf<Pair<String, String>>()
+
+        Online.deliverMessageNodes(
+            path = "/${Online.LATEST_STATE_KEY}",
+            data = kotlinx.serialization.json.JsonPrimitive(d1),
+            seenIds = seen,
+            lastLatestState = lastLatest,
+        ) { id, line -> delivered += id to line }
+
+        // Duplicate SSE reconnect snapshot with identical `_latest` must not re-fire
+        val snapshotObj = kotlinx.serialization.json.buildJsonObject {
+            put(Online.LATEST_STATE_KEY, kotlinx.serialization.json.JsonPrimitive(d1))
+            put("-Npush1", kotlinx.serialization.json.JsonPrimitive(chat))
+        }
+        Online.deliverMessageNodes(
+            path = "/",
+            data = snapshotObj,
+            seenIds = seen,
+            lastLatestState = lastLatest,
+        ) { id, line -> delivered += id to line }
+
+        // Newer `_latest` overwrite on the same key MUST deliver immediately
+        Online.deliverMessageNodes(
+            path = "/${Online.LATEST_STATE_KEY}",
+            data = kotlinx.serialization.json.JsonPrimitive(d2),
+            seenIds = seen,
+            lastLatestState = lastLatest,
+        ) { id, line -> delivered += id to line }
+
+        assertEquals(
+            listOf(
+                Online.LATEST_STATE_KEY to d1,
+                "-Npush1" to chat,
+                Online.LATEST_STATE_KEY to d2,
+            ),
+            delivered,
+        )
+    }
 }

@@ -4153,6 +4153,10 @@ private fun GameTopCrestBar3D(
             }
         }
 
+        if (vm.mode != Mode.LOCAL && (vm.transportKind == TransportKind.ONLINE || vm.transportKind == TransportKind.WIFI)) {
+            NetworkSignalBadge3D(vm = vm, bengaliDigits = bengaliDigits, compact = compact)
+        }
+
         if (vm.mode == Mode.HOST && vm.connectedPlayers.isNotEmpty()) {
             Glossy3DSquareIconButton(
                 kind = QuickIconKind.PLAYERS,
@@ -4175,6 +4179,78 @@ private fun GameTopCrestBar3D(
             onClick = onOpenChat,
             size = btnSize,
         )
+    }
+}
+
+/**
+ * Isolated composable scope for live network signal bars & silent Online resync badge so Ping/RTT updates
+ * never trigger recomposition of [GameTopCrestBar3D] or [GameScreen].
+ */
+@Composable
+private fun NetworkSignalBadge3D(
+    vm: GameViewModel,
+    bengaliDigits: Boolean,
+    compact: Boolean,
+) {
+    val resyncing = vm.isResyncingNetwork
+    val pingMs = vm.networkPingMs
+    val barsActive = when {
+        resyncing -> 1
+        pingMs <= 0L -> 3
+        pingMs < 190L -> 3
+        pingMs < 480L -> 2
+        else -> 1
+    }
+    val signalColor = when {
+        resyncing -> Color(0xFFFACC15)
+        barsActive == 3 -> Color(0xFF4ADE80)
+        barsActive == 2 -> Color(0xFFFACC15)
+        else -> Color(0xFFEF4444)
+    }
+
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xFF061539).copy(alpha = 0.78f))
+            .border(1.dp, signalColor.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+            .padding(horizontal = if (compact) 5.dp else 6.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Canvas(Modifier.size(width = 12.dp, height = 11.dp)) {
+            val barW = size.width * 0.24f
+            val gap = (size.width - barW * 3f) / 2f
+            val heights = floatArrayOf(0.42f, 0.70f, 1.0f)
+            for (i in 0..2) {
+                val bh = size.height * heights[i]
+                val bx = i * (barW + gap)
+                val by = size.height - bh
+                drawRoundRect(
+                    color = if (i < barsActive) signalColor else Color.White.copy(alpha = 0.22f),
+                    topLeft = Offset(bx, by),
+                    size = Size(barW, bh),
+                    cornerRadius = CornerRadius(barW * 0.45f, barW * 0.45f),
+                )
+            }
+        }
+        if (resyncing) {
+            Text(
+                text = stringResource(R.string.net_resyncing_short),
+                color = Color(0xFFFEF08A),
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+            )
+        } else if (pingMs > 0L) {
+            val shownPing = pingMs.coerceAtMost(999L).toInt().formatLocalized(bengaliDigits)
+            Text(
+                text = "${shownPing}ms",
+                color = signalColor,
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -4218,10 +4294,6 @@ private fun CourtDicePod3D(
     val canRollHere = isCurrent && vm.isMyTurn && state.phase == Phase.ROLL
     val bubble = vm.chatBubbles[courtColor]
     val isMyPod = courtColor == vm.myPrimaryCourtColor
-    val isSpeaking = vm.voiceChat.isJoined && (
-        (isMyPod && vm.voiceChat.isLocalSpeaking) ||
-            (!isMyPod && seat?.type == SeatType.REMOTE && vm.voiceChat.isRemoteSpeaking)
-        )
 
     val bgBrush = if (isCurrent) {
         Brush.verticalGradient(listOf(Color(0xFF0F766E), Color(0xFF134E4A)))
@@ -4236,6 +4308,7 @@ private fun CourtDicePod3D(
 
     @Composable
     fun CourtDiceSlot() {
+        val isOptimisticSpinning = isCurrent && vm.optimisticRollingColor == courtColor
         Box(
             Modifier.alpha(if (isCurrent) 1f else 0.45f),
             contentAlignment = Alignment.Center,
@@ -4244,15 +4317,21 @@ private fun CourtDicePod3D(
                 value = diceVal,
                 rollId = courtRollId,
                 color = courtColor.ui,
-                enabled = canRollHere,
+                enabled = canRollHere && !isOptimisticSpinning,
                 onClick = vm::onRollClicked,
                 size = diceSize,
+                isOptimisticRolling = isOptimisticSpinning,
             )
         }
     }
 
     @Composable
     fun PlayerAvatarWithVoiceRing() {
+        // Read voiceChat state strictly inside this tiny leaf composable so speaking callbacks never recompose CourtDicePod3D!
+        val isSpeaking = vm.voiceChat.isJoined && (
+            (isMyPod && vm.voiceChat.isLocalSpeaking) ||
+                (!isMyPod && seat?.type == SeatType.REMOTE && vm.voiceChat.isRemoteSpeaking)
+            )
         val avSize = if (compact) 30.dp else 34.dp
         val ringBoxSize = avSize + 10.dp
         Box(contentAlignment = Alignment.Center, modifier = Modifier.size(ringBoxSize)) {
@@ -4912,16 +4991,20 @@ private fun Mini3DQueuedDie(
     onClick: () -> Unit,
 ) {
     val safeVal = value.coerceIn(1, 6)
-    val pulseAnim = rememberInfiniteTransition(label = "miniDieGlow")
-    val glowAlpha by pulseAnim.animateFloat(
-        initialValue = 0.55f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(560, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "miniDieGlowAlpha",
-    )
+    val glowAlphaState = if (isSelected) {
+        val pulseAnim = rememberInfiniteTransition(label = "miniDieGlow")
+        pulseAnim.animateFloat(
+            initialValue = 0.55f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(560, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "miniDieGlowAlpha",
+        )
+    } else {
+        null
+    }
 
     Box(
         modifier = Modifier
@@ -4981,6 +5064,7 @@ private fun Mini3DQueuedDie(
 
             // 4. Active golden selection glow border (when selected to move)
             if (isSelected) {
+                val glowAlpha = glowAlphaState?.value ?: 0.85f
                 val strokeW = 2.1.dp.toPx()
                 drawRoundRect(
                     color = Color(0xFFFDE047).copy(alpha = glowAlpha),
