@@ -323,8 +323,8 @@
     <string name="profile_popup_title">Player Profile</string>
     <string name="profile_view_all_stats">View Full Match Records</string>
     <string name="profile_close_btn">Done</string>
-    <string name="standard_rules_card_title">Standard Ludo Rules (All Regular Modes)</string>
-    <string name="standard_rules_summary">• Roll a 6 to release a token from home yard and earn a bonus roll.\n• Rolling three 6s in a row forfeits that turn.\n• Coloured start squares and star (★) squares are safe sanctuaries.\n• Capturing an opponent token or reaching home grants a bonus roll.\n• An exact roll is required to enter the centre finish triangle.</string>
+    <string name="standard_rules_card_title">Standard Ludo King Rules (All Regular Modes)</string>
+    <string name="standard_rules_summary">• Start &amp; Release: Roll a 6 to move a token from the yard onto your colored start square. 2-player games always start on opposite corners.\n• Clockwise Move &amp; Exact Finish: Move one token by the exact die roll. An exact roll is required to enter the center Home triangle.\n• 8 Safe Zones: All 4 colored start squares and 4 star (★) squares are safe — tokens cannot be cut there. Home columns are also 100% safe.\n• Safe Pair &amp; Pair Cuts Pair: Two tokens of the same color/team on one square cannot be cut by a single opponent token — forming your own pair (2 tokens) on that square cuts the opponent pair.\n• Bonus Rolls: Rolling a 6 (with a legal move), capturing an opponent token, or reaching Home grants 1 extra roll.\n• Three Sixes Rule: Rolling three 6s in a row forfeits the 3rd roll and passes the turn (first two moves stay).\n• 3-Life Timer &amp; Auto-Move: In timed matches, every player gets 3 hearts (♥♥♥). Timing out costs 1 heart (auto-moves if dice already rolled); missing 3 turns hands control to AI. Single legal moves auto-play smoothly.\n• Quick Mode: 1 token Home wins, but Home stays locked (🔒) until you capture 1 opponent — tokens loop around the board until unlocked.\n• 5-Min Rush Mode: Earn +1/step, +15/capture, +56/home; getting cut deducts that token\'s steps. Highest score wins.\n• Arrow / Blitz / Master &amp; Team Up (2v2): Arrow jumps +4 on green arrows; Blitz plays 2 fast tokens; Master adds blockades; Standard 2v2 lets you help your partner once all 4 of your tokens finish.</string>
     <string name="team_2v2_only_rules_title">Team Ludo (2v2) — Regional Rules</string>
     <string name="team_2v2_only_rules_note">These regional rules apply exclusively to \"Team Ludo (2v2)\". All other modes use standard classic Ludo rules.</string>
     <string name="select_variation">SELECT VARIATION</string>
@@ -335,7 +335,7 @@
     <string name="variation_classic_desc">Standard Ludo — bring all 4 tokens home to win</string>
     <string name="variation_arrow_desc">Land on green arrow squares to jump +4 steps ahead</string>
     <string name="variation_blitz_desc">Fast match — 1 token starts out, 2 tokens to win</string>
-    <string name="variation_master_desc">Capture required to enter home, paired tokens block &amp; stay safe</string>
+    <string name="variation_master_desc">Capture required to unlock home (loops until capture), paired tokens block &amp; stay safe</string>
     <string name="choose_name_and_color">CHOOSE NAME AND COLOR</string>
     <string name="tap_color_to_change_hint">Tap a color token icon to change color</string>
     <string name="play_team_up_mode">Play TEAM UP mode</string>
@@ -388,11 +388,11 @@
     <string name="online_join_code_title">Join with Room Code</string>
     <string name="rematch_ready_status">Play Again: %1$s/%2$s Ready ✓</string>
     <string name="rematch_waiting_btn">Waiting…</string>
-    <string name="player_offline_board_banner">%1$s went offline!</string>
+    <string name="player_offline_board_banner">%1$s went offline · AI playing</string>
     <string name="variation_quick">Quick</string>
     <string name="variation_rush">Rush</string>
-    <string name="variation_quick_desc">Ludo King Quick — 1 token home wins, must capture 1 opponent to enter home</string>
-    <string name="variation_rush_desc">5-Minute Rush — score points for moves, captures (+15) &amp; home (+56); highest score wins</string>
+    <string name="variation_quick_desc">Ludo King Quick — 1 token home wins; capture 1 opponent to unlock home (loops until capture)</string>
+    <string name="variation_rush_desc">5-Min Rush — steps (+1), captures (+15) &amp; home (+56); getting cut deducts lost steps</string>
     <string name="missed_turns_ai_takeover">%1$s missed 3 turns — AI took over</string>
     <string name="rush_score_pts">%1$s pts</string>
     <string name="home_sec_standard">Standard Ludo (Ludo King Rules)</string>
@@ -403,6 +403,8 @@
     <string name="team_my_rules_short">⚙️ My Rules</string>
     <string name="home_wins_pill">%1$s Wins</string>
     <string name="turn_skipped_timeout">%1$s did not respond — turn skipped!</string>
+    <string name="turn_timeout_auto_moved">%1$s timed out — token auto-moved!</string>
+    <string name="six_streak_warn">6×2 ⚠</string>
     <string name="team_ludu_online">Online (Distant Friends + Voice)</string>
     <string name="mode_card_wifi_bt">Wi-Fi &amp; Bluetooth</string>
     <string name="mp_hub_nearby_title">Wi-Fi &amp; Bluetooth</string>
@@ -412,4 +414,6 @@
     <string name="reconnect_online_banner_desc">Rejoin your seat in active Online Room #%1$s</string>
     <string name="host_recovery_online_desc">Resume Online Room (#%1$s) so players can return to their seats</string>
     <string name="online_host_recovered_status">Online Room #%1$s restored — waiting for players…</string>
+    <string name="player_offline_ai_badge">Offline · AI</string>
+    <string name="partner_coop_can_move">🤝 You can move your partner\'s token!</string>
 </resources>

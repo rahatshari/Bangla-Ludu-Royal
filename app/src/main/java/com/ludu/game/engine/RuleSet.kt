@@ -113,6 +113,20 @@ data class RuleSet(
         else -> OfflineVariation.CLASSIC
     }
 
+    /**
+     * Distinguishes Exclusive Custom Team Ludo (2v2 — "আমার নিয়ম") from Standard Ludo King Team Up (2v2).
+     * Standard 2v2 uses standard Ludo rules with `partnerSharedControl = false`; Custom Team Ludo enables
+     * regional partnership rules such as free partner control, stacked dice, unsafe stars, or custom hooks.
+     */
+    fun isCustomTeamLudu(): Boolean = teamPlay && (
+        partnerSharedControl ||
+            stackedDiceRoll ||
+            lastTokenCaptureNeedsBonus ||
+            !starSquaresSafe ||
+            (customRules - "pair_cuts_pair").isNotEmpty() ||
+            releaseValues != setOf(6)
+        )
+
     companion object {
         /**
          * User's exclusive Custom Team Ludo (2v2) default rules:
@@ -135,6 +149,7 @@ data class RuleSet(
         /**
          * Pure standard commercial Ludo rules (Ludo King / Ludo Club standard) used across all
          * non-Team-2v2 modes (Online, Vs Computer, Pass & Play, Wi-Fi, and Bluetooth).
+         * Includes Safe Pair (`doubleIsSafe = true`) + Pair Cuts Pair (`pair_cuts_pair`).
          */
         fun standardLudo(turnTimerSeconds: Int = 0): RuleSet = RuleSet(
             teamPlay = false,
@@ -147,7 +162,7 @@ data class RuleSet(
             safeSquares = true,
             starSquaresSafe = true,
             blockadeEnabled = false,
-            doubleIsSafe = false,
+            doubleIsSafe = true,
             mustCaptureToEnterHome = false,
             exactRollToFinish = true,
             quickMode = false,
@@ -159,7 +174,7 @@ data class RuleSet(
             maxMissedTurns = if (turnTimerSeconds > 0) 3 else 0,
             stackedDiceRoll = false,
             lastTokenCaptureNeedsBonus = false,
-            customRules = emptySet(),
+            customRules = setOf("pair_cuts_pair"),
         )
 
         /** Builds rules for commercial Ludo King variations (Classic, Quick, Rush, Arrow, Blitz, Master). */

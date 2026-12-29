@@ -49,12 +49,15 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ludu.game.engine.Board
 import com.ludu.game.engine.EventType
+import com.ludu.game.engine.GameEngine
 import com.ludu.game.engine.GameEvent
 import com.ludu.game.engine.GameState
 import com.ludu.game.engine.MoveChoice
@@ -89,6 +92,8 @@ internal fun hopStepsFor(ev: GameEvent): Int {
     return when {
         ev.fromPos == Board.YARD -> 1
         ev.fromPos in 0 until ev.toPos -> ev.toPos - ev.fromPos
+        ev.fromPos in 0..Board.LAST_TRACK && ev.toPos in 0 until ev.fromPos ->
+            (Board.LAST_TRACK - ev.fromPos) + 1 + ev.toPos
         else -> 0
     }
 }
@@ -531,8 +536,11 @@ private fun layoutTokens(
         val n = group.size
         val firstKey = group.first().first
         val isWaitingVictim = firstKey in overrides
-        val isShielded = !isWaitingVictim && n >= 2 && (rules.doubleIsSafe || rules.blockadeEnabled) &&
-            state.players[firstKey.player].tokens[firstKey.token] in 0..Board.LAST_TRACK
+        val sideCounts = if (!isWaitingVictim && n >= 2 && (rules.doubleIsSafe || rules.blockadeEnabled)) {
+            group.groupingBy { if (rules.teamPlay) it.second.teamId else it.first.player }.eachCount()
+        } else {
+            emptyMap()
+        }
         group.forEachIndexed { i, (key, color, pos) ->
             val offset = when {
                 n == 1 -> Offset.Zero
@@ -544,6 +552,9 @@ private fun layoutTokens(
             }
             val r = when (n) { 1 -> 0.37f; 2 -> 0.29f; else -> 0.24f }
             val ov = overrides[key]
+            val relPos = state.players[key.player].tokens[key.token]
+            val sideId = if (rules.teamPlay) color.teamId else key.player
+            val isShielded = relPos in 0..Board.LAST_TRACK && (sideCounts[sideId] ?: 0) >= 2
             result += TokenDraw(
                 key = key,
                 color = color,
@@ -565,6 +576,13 @@ private fun buildHopWaypoints(color: PlayerColor, ev: GameEvent): List<Offset> =
         add(basePosition(color, 0, ev.movedToken))
     } else if (ev.fromPos in 0 until ev.toPos) {
         for (step in ev.fromPos..ev.toPos) {
+            add(basePosition(color, step, ev.movedToken))
+        }
+    } else if (ev.fromPos in 0..Board.LAST_TRACK && ev.toPos in 0 until ev.fromPos) {
+        for (step in ev.fromPos..Board.LAST_TRACK) {
+            add(basePosition(color, step, ev.movedToken))
+        }
+        for (step in 0..ev.toPos) {
             add(basePosition(color, step, ev.movedToken))
         }
     }
@@ -705,6 +723,82 @@ fun LudoBoard(
         if (showMovable) state.movable.map { TokenKey(it.player, it.token) }.toSet() else emptySet()
     }
     val hasMovable = movable.isNotEmpty()
+    val bengaliDigits = isBanglaLocale()
+    val previewEngine = remember(rules) { GameEngine(rules) }
+
+    // Home-entrance padlock centers for Quick/Master mode when a player/team still has 0 captures
+    val lockedHomeEntries = remember(state.players, rules, normQ) {
+        if (!rules.mustCaptureToEnterHome) {
+            emptyList()
+        } else {
+            state.players.indices.mapNotNull { idx ->
+                if (previewEngine.sideCaptures(state, idx) == 0) {
+                    val col = state.players[idx].color
+                    val entryCell = Board.homeColumn(col).first()
+                    val pos = rotateBoardOffset(Offset(entryCell.col + 0.5f, entryCell.row + 0.5f), normQ)
+                    pos to col
+                } else {
+                    null
+                }
+            }
+        }
+    }
+
+    // Legal landing previews (capture = crimson ring, finish = gold star ring, normal = subtle owner dot)
+    val landingPreviews = remember(showMovable, state, rules, normQ) {
+        if (!showMovable || state.dice !in 1..6) {
+            emptyList()
+        } else {
+            val seen = HashSet<Pair<Int, Int>>(8)
+            buildList {
+                for (mc in state.movable) {
+                    val destRel = previewEngine.target(state, mc.player, mc.token, state.dice, state.current) ?: continue
+                    if (!seen.add(mc.player to destRel)) continue
+                    val ownerColor = state.players[mc.player].color
+                    val pos = rotateBoardOffset(basePosition(ownerColor, destRel, mc.token), normQ)
+                    val destAbs = Board.absolute(ownerColor, destRel)
+                    val willFormPair = destAbs != null &&
+                        "pair_cuts_pair" in rules.customRules &&
+                        previewEngine.sideTokensAt(state, mc.player, destAbs) >= 1
+                    val willCapture = destAbs != null && !previewEngine.isSafe(destAbs) &&
+                        state.players.indices.any { q ->
+                            !previewEngine.areTeammates(state, mc.player, q) &&
+                                previewEngine.tokensAt(state, q, destAbs) > 0 &&
+                                (willFormPair || !(rules.doubleIsSafe && previewEngine.sideTokensAt(state, q, destAbs) >= 2))
+                        }
+                    add(Triple(pos, ownerColor, if (willCapture) 2 else if (destRel == Board.FINISH) 1 else 0))
+                }
+            }
+        }
+    }
+
+    // Same-color stacked token counts (2+ tokens of same color on one track or home-column square)
+    val sameColorStacks = remember(state.players, normQ, isAnimatingMove) {
+        if (isAnimatingMove) {
+            emptyList()
+        } else {
+            buildList {
+                for (p in state.players) {
+                    val grouped = p.tokens.filter { it in 0 until Board.FINISH }.groupingBy { it }.eachCount()
+                    for ((rel, count) in grouped) {
+                        if (count >= 2) {
+                            val cell = Board.cellOf(p.color, rel) ?: continue
+                            val pos = rotateBoardOffset(Offset(cell.col + 0.5f, cell.row + 0.5f), normQ)
+                            add(Triple(pos, p.color, count))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val stackTextPaint = remember {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.WHITE
+            textAlign = android.graphics.Paint.Align.CENTER
+            isFakeBoldText = true
+        }
+    }
 
     // Activate 60fps pulse & sparkle clock ONLY while at least one token is movable — 0% idle GPU/battery drain!
     val pulseState = if (hasMovable) {
@@ -797,8 +891,61 @@ fun LudoBoard(
                     onDrawBehind {
                         val activeTurnColor = state.currentPlayer.color
 
+                        // 0. Quick / Master Mode Home-Entrance Padlock (🔒) while captures == 0
+                        for ((lockPos, lockColor) in lockedHomeEntries) {
+                            val cx = lockPos.x * cell
+                            val cy = lockPos.y * cell
+                            // Dark scrim disc
+                            drawCircle(Color(0xBB0F172A), cell * 0.34f, Offset(cx, cy))
+                            drawCircle(LudoColors.GoldLight.copy(alpha = 0.85f), cell * 0.34f, Offset(cx, cy), style = Stroke(cell * 0.045f))
+                            // Padlock shackle arc
+                            val shackleR = cell * 0.11f
+                            drawArc(
+                                color = Color(0xFFFEF08A),
+                                startAngle = 180f,
+                                sweepAngle = 180f,
+                                useCenter = false,
+                                topLeft = Offset(cx - shackleR, cy - cell * 0.21f),
+                                size = Size(shackleR * 2f, shackleR * 2f),
+                                style = Stroke(width = cell * 0.055f, cap = StrokeCap.Round),
+                            )
+                            // Padlock body
+                            drawRoundRect(
+                                color = Color(0xFFFACC15),
+                                topLeft = Offset(cx - cell * 0.16f, cy - cell * 0.09f),
+                                size = Size(cell * 0.32f, cell * 0.25f),
+                                cornerRadius = CornerRadius(cell * 0.055f),
+                            )
+                            // Keyhole dot
+                            drawCircle(lockColor.uiDark, cell * 0.045f, Offset(cx, cy + cell * 0.03f))
+                        }
+
                         // 1. Read continuous Animatable states strictly when needed (0 idle redraws!)
                         val pulse = if (hasMovable) (pulseState?.value ?: 0.5f) else 0f
+
+                        // 1b. Subtle Legal Landing Target Previews (Capture = Crimson Ring, Finish = Gold Ring, Normal = Owner Dot)
+                        if (landingPreviews.isNotEmpty()) {
+                            for ((lPos, lColor, kind) in landingPreviews) {
+                                val lp = Offset(lPos.x * cell, lPos.y * cell)
+                                when (kind) {
+                                    2 -> { // Capture opportunity!
+                                        drawCircle(Color(0xFFEF4444).copy(alpha = 0.24f + 0.16f * pulse), cell * (0.36f + 0.06f * pulse), lp)
+                                        drawCircle(Color(0xFFEF4444).copy(alpha = 0.90f), cell * (0.34f + 0.05f * pulse), lp, style = Stroke(cell * 0.075f))
+                                        drawCircle(Color.White.copy(alpha = 0.85f), cell * 0.13f, lp)
+                                    }
+                                    1 -> { // Exact roll reaches Finish Home!
+                                        drawCircle(LudoColors.Gold.copy(alpha = 0.34f + 0.22f * pulse), cell * (0.36f + 0.06f * pulse), lp)
+                                        drawCircle(Color(0xFFFEF08A), cell * 0.32f, lp, style = Stroke(cell * 0.07f))
+                                    }
+                                    else -> { // Normal landing cell preview
+                                        drawCircle(lColor.ui.copy(alpha = 0.20f + 0.14f * pulse), cell * 0.28f, lp)
+                                        drawCircle(lColor.ui.copy(alpha = 0.82f), cell * 0.15f, lp)
+                                        drawCircle(Color.White.copy(alpha = 0.90f), cell * 0.15f, lp, style = Stroke(cell * 0.04f))
+                                    }
+                                }
+                            }
+                        }
+
                         val drawTokens: List<TokenDraw>
                         var trailSpec: Pair<MoveAnimSpec, Float>? = null
 
@@ -913,6 +1060,36 @@ fun LudoBoard(
                                 timerFraction = if (isMovable) timerFrac else 0f,
                                 sparkleAngle = if (isMovable) sparkleDeg else 0f,
                             )
+                        }
+
+                        // 4b. Crisp Same-Color Stack Counter Badge (×2 / ×3 / ×4) when 2+ tokens of same color share a square
+                        if (sameColorStacks.isNotEmpty()) {
+                            stackTextPaint.textSize = cell * 0.30f
+                            val pillW = cell * 0.56f
+                            val pillH = cell * 0.34f
+                            for ((sPos, sColor, count) in sameColorStacks) {
+                                val cx = sPos.x * cell
+                                val cy = sPos.y * cell + cell * 0.34f
+                                val tl = Offset(cx - pillW / 2f, cy - pillH / 2f)
+                                drawRoundRect(
+                                    color = sColor.uiDark.copy(alpha = 0.94f),
+                                    topLeft = tl,
+                                    size = Size(pillW, pillH),
+                                    cornerRadius = CornerRadius(pillH / 2f),
+                                )
+                                drawRoundRect(
+                                    color = Color.White.copy(alpha = 0.92f),
+                                    topLeft = tl,
+                                    size = Size(pillW, pillH),
+                                    cornerRadius = CornerRadius(pillH / 2f),
+                                    style = Stroke(cell * 0.038f),
+                                )
+                                val label = "×${count.formatLocalized(bengaliDigits)}"
+                                drawIntoCanvas { canvas ->
+                                    val textY = cy - (stackTextPaint.descent() + stackTextPaint.ascent()) / 2f
+                                    canvas.nativeCanvas.drawText(label, cx, textY, stackTextPaint)
+                                }
+                            }
                         }
 
                         // 5. Capture / Home burst particle ring (fires strictly upon landing!)
@@ -1307,10 +1484,33 @@ fun Dice(
     var postRollHold by remember { mutableStateOf(false) }
 
     val rotation = remember { Animatable(0f) }
-    val tumbleTilt = remember { Animatable(0f) }
-    val bounceScale = remember { Animatable(1f) }
+    val tumbleX = remember { Animatable(0f) }
+    val tumbleY = remember { Animatable(0f) }
+    val tossLift = remember { Animatable(0f) }
+    val bounceScaleX = remember { Animatable(1f) }
+    val bounceScaleY = remember { Animatable(1f) }
+    val landingBurst = remember { Animatable(1f) }
+    var burstIsSix by remember { mutableStateOf(false) }
+
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+
+    // Idle "ready to tap" breathing pulse — strictly active only when the local player can tap Roll (0% idle GPU drain!)
+    val showReadyPulse = enabled && !isOptimisticRolling && !isAnimatingRoll
+    val readyPulseState = if (showReadyPulse) {
+        val pulse = rememberInfiniteTransition(label = "diceReadyPulse")
+        pulse.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(720, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "diceReadyVal",
+        )
+    } else {
+        null
+    }
 
     LaunchedEffect(isOptimisticRolling, rollId, value) {
         when {
@@ -1320,10 +1520,15 @@ fun Dice(
                 optimisticStartMs = 0L
                 isAnimatingRoll = false
                 postRollHold = false
+                burstIsSix = false
                 shown = if (value in 1..6) value else 6
                 rotation.snapTo(0f)
-                tumbleTilt.snapTo(0f)
-                bounceScale.snapTo(1f)
+                tumbleX.snapTo(0f)
+                tumbleY.snapTo(0f)
+                tossLift.snapTo(0f)
+                bounceScaleX.snapTo(1f)
+                bounceScaleY.snapTo(1f)
+                landingBurst.snapTo(1f)
             }
             // Client tapped Roll and is spinning immediately while awaiting Host's authoritative roll
             isOptimisticRolling -> {
@@ -1335,13 +1540,18 @@ fun Dice(
                 var stepIdx = 0
                 while (true) {
                     shown = nextDistinctDieFace(shown)
-                    val tiltTarget = if (stepIdx % 2 == 0) 13f else -13f
-                    val scaleTarget = if (stepIdx % 2 == 0) 1.06f else 0.97f
+                    val tx = if (stepIdx % 2 == 0) 24f else -22f
+                    val ty = if (stepIdx % 3 == 0) -22f else 20f
+                    val lift = if (stepIdx % 2 == 0) 1f else 0.72f
+                    val sc = if (stepIdx % 2 == 0) 1.07f else 0.96f
                     stepIdx++
                     coroutineScope {
-                        launch { rotation.animateTo(rotation.value + 90f, tween(54, easing = LinearEasing)) }
-                        launch { tumbleTilt.animateTo(tiltTarget, tween(54, easing = LinearEasing)) }
-                        launch { bounceScale.animateTo(scaleTarget, tween(54, easing = LinearEasing)) }
+                        launch { rotation.animateTo(rotation.value + 90f, tween(48, easing = LinearEasing)) }
+                        launch { tumbleX.animateTo(tx, tween(48, easing = LinearEasing)) }
+                        launch { tumbleY.animateTo(ty, tween(48, easing = LinearEasing)) }
+                        launch { tossLift.animateTo(lift, tween(48, easing = LinearEasing)) }
+                        launch { bounceScaleX.animateTo(sc, tween(48, easing = LinearEasing)) }
+                        launch { bounceScaleY.animateTo(sc, tween(48, easing = LinearEasing)) }
                     }
                 }
             }
@@ -1359,28 +1569,56 @@ fun Dice(
 
                 val intermediateSteps = when {
                     spunMs <= 0L -> 5
-                    spunMs < 240L -> ((250L - spunMs) / 52L).toInt().coerceIn(1, 4)
+                    spunMs < 240L -> ((250L - spunMs) / 50L).toInt().coerceIn(1, 4)
                     else -> 0
                 }
+                val stepDurations = intArrayOf(36, 44, 52, 62, 74)
 
+                // Phase 1: Decelerating multi-axis 3D physics toss with airborne lift
                 for (step in 0 until intermediateSteps) {
                     shown = nextDistinctDieFace(shown)
-                    val tiltTarget = if (step % 2 == 0) 13f else -13f
-                    val scaleTarget = if (step == intermediateSteps / 2) 1.07f else 0.98f
+                    val dur = stepDurations[step.coerceAtMost(stepDurations.lastIndex)]
+                    val progress = (step + 1f) / (intermediateSteps + 1f)
+                    val arc = sin(progress * PI).toFloat()
+                    val tx = (if (step % 2 == 0) 26f else -24f) * (1f - progress * 0.35f)
+                    val ty = (if (step % 2 == 0) -20f else 22f) * (1f - progress * 0.35f)
+                    val sc = 0.98f + 0.11f * arc
                     coroutineScope {
-                        launch { rotation.animateTo(rotation.value + 90f, tween(50, easing = LinearEasing)) }
-                        launch { tumbleTilt.animateTo(tiltTarget, tween(50, easing = LinearEasing)) }
-                        launch { bounceScale.animateTo(scaleTarget, tween(50, easing = LinearEasing)) }
+                        launch { rotation.animateTo(rotation.value + 90f, tween(dur, easing = LinearEasing)) }
+                        launch { tumbleX.animateTo(tx, tween(dur, easing = LinearEasing)) }
+                        launch { tumbleY.animateTo(ty, tween(dur, easing = LinearEasing)) }
+                        launch { tossLift.animateTo(arc, tween(dur, easing = LinearEasing)) }
+                        launch { bounceScaleX.animateTo(sc, tween(dur, easing = LinearEasing)) }
+                        launch { bounceScaleY.animateTo(sc, tween(dur, easing = LinearEasing)) }
                     }
                 }
 
-                // Final crisp landing quarter-turn onto an exact upright multiple of 360° showing the rolled face
-                shown = if (value in 1..6) value else 6
+                // Phase 2: Crisp upright landing with elastic squash-and-stretch impact & celebration burst
+                val finalFace = if (value in 1..6) value else 6
+                shown = finalFace
+                burstIsSix = finalFace == 6
                 val nextFullTurn = (((rotation.value / 360f).toInt()) + 1) * 360f
                 coroutineScope {
-                    launch { rotation.animateTo(nextFullTurn, tween(68, easing = FastOutSlowInEasing)) }
-                    launch { tumbleTilt.animateTo(0f, tween(68, easing = FastOutSlowInEasing)) }
-                    launch { bounceScale.animateTo(1f, tween(68, easing = FastOutSlowInEasing)) }
+                    launch { rotation.animateTo(nextFullTurn, tween(74, easing = FastOutSlowInEasing)) }
+                    launch { tumbleX.animateTo(0f, tween(74, easing = FastOutSlowInEasing)) }
+                    launch { tumbleY.animateTo(0f, tween(74, easing = FastOutSlowInEasing)) }
+                    launch { tossLift.animateTo(0f, tween(74, easing = FastOutSlowInEasing)) }
+                    // Impact squash: wider & slightly shorter on hit, then elastic rebound to 1.0!
+                    launch {
+                        bounceScaleX.animateTo(1.11f, tween(52, easing = FastOutSlowInEasing))
+                        bounceScaleX.animateTo(0.95f, tween(48, easing = FastOutSlowInEasing))
+                        bounceScaleX.animateTo(1f, tween(56, easing = FastOutSlowInEasing))
+                    }
+                    launch {
+                        bounceScaleY.animateTo(0.89f, tween(52, easing = FastOutSlowInEasing))
+                        bounceScaleY.animateTo(1.06f, tween(48, easing = FastOutSlowInEasing))
+                        bounceScaleY.animateTo(1f, tween(56, easing = FastOutSlowInEasing))
+                    }
+                    launch {
+                        delay(42L)
+                        landingBurst.snapTo(0f)
+                        landingBurst.animateTo(1f, tween(if (burstIsSix) 420 else 260, easing = FastOutSlowInEasing))
+                    }
                 }
                 rotation.snapTo(0f)
                 isAnimatingRoll = false
@@ -1392,8 +1630,11 @@ fun Dice(
                 optimisticStartMs = 0L
                 isAnimatingRoll = false
                 rotation.snapTo(0f)
-                tumbleTilt.snapTo(0f)
-                bounceScale.snapTo(1f)
+                tumbleX.snapTo(0f)
+                tumbleY.snapTo(0f)
+                tossLift.snapTo(0f)
+                bounceScaleX.snapTo(1f)
+                bounceScaleY.snapTo(1f)
                 if (value in 1..6) {
                     shown = value
                 }
@@ -1411,45 +1652,105 @@ fun Dice(
 
     Box(
         modifier = Modifier
-            .size(size + 6.dp)
+            .size(size + 8.dp)
             .graphicsLayer { alpha = slotAlpha },
         contentAlignment = Alignment.Center,
     ) {
+        // Outer Ambient Glow, Idle Breathing Aura & Golden 6 Landing Starburst (strictly unclipped!)
         Canvas(Modifier.fillMaxSize()) {
-            val shadowRadius = this.size.minDimension * 0.45f
+            val readyGlow = readyPulseState?.value ?: 0f
+            val lift = tossLift.value.coerceIn(0f, 1f)
+            val cx = this.size.width * 0.5f
+            val cy = this.size.height * 0.5f
+            val shadowRadius = this.size.minDimension * (0.46f - 0.08f * lift)
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        Color.Black.copy(alpha = 0.30f),
-                        color.copy(alpha = 0.16f),
+                        Color.Black.copy(alpha = 0.34f - 0.14f * lift),
+                        color.copy(alpha = (0.20f + 0.16f * readyGlow) * (1f - 0.3f * lift)),
                         Color.Transparent,
                     ),
-                    center = Offset(this.size.width * 0.5f, this.size.height * 0.58f),
+                    center = Offset(cx, this.size.height * (0.58f + 0.04f * lift)),
                     radius = shadowRadius.coerceAtLeast(1f),
                 ),
                 radius = shadowRadius.coerceAtLeast(1f),
-                center = Offset(this.size.width * 0.5f, this.size.height * 0.58f),
+                center = Offset(cx, this.size.height * (0.58f + 0.04f * lift)),
             )
+
+            // Breathing golden halo when it's your turn to roll
+            if (showReadyPulse && readyGlow > 0.02f) {
+                val auraR = this.size.minDimension * (0.48f + 0.07f * readyGlow)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFFFEF08A).copy(alpha = 0.34f * readyGlow),
+                            LudoColors.Gold.copy(alpha = 0.18f * readyGlow),
+                            Color.Transparent,
+                        ),
+                        center = Offset(cx, cy),
+                        radius = auraR,
+                    ),
+                    radius = auraR,
+                    center = Offset(cx, cy),
+                )
+            }
+
+            // Impact ripple & Golden 6 starburst rays
+            val bp = landingBurst.value
+            if (bp < 0.99f) {
+                val bAlpha = (1f - bp).coerceIn(0f, 1f)
+                val burstCol = if (burstIsSix) Color(0xFFFDE047) else Color(0xFFBAE6FD)
+                val ringR = this.size.minDimension * (0.38f + bp * (if (burstIsSix) 0.24f else 0.14f))
+                drawCircle(
+                    color = burstCol.copy(alpha = bAlpha * (if (burstIsSix) 0.85f else 0.55f)),
+                    radius = ringR,
+                    center = Offset(cx, cy),
+                    style = Stroke(width = this.size.minDimension * (if (burstIsSix) 0.055f else 0.035f) * bAlpha),
+                )
+                if (burstIsSix) {
+                    for (ray in 0 until 8) {
+                        val ang = ray * (PI / 4.0) + bp * 0.35
+                        val r1 = this.size.minDimension * (0.42f + bp * 0.08f)
+                        val r2 = this.size.minDimension * (0.50f + bp * 0.20f)
+                        drawLine(
+                            color = Color(0xFFFEF08A).copy(alpha = bAlpha),
+                            start = Offset(cx + (cos(ang) * r1).toFloat(), cy + (sin(ang) * r1).toFloat()),
+                            end = Offset(cx + (cos(ang) * r2).toFloat(), cy + (sin(ang) * r2).toFloat()),
+                            strokeWidth = this.size.minDimension * 0.045f,
+                            cap = StrokeCap.Round,
+                        )
+                    }
+                }
+            }
         }
 
         // Stationary Outer 3D Recessed Tray (NEVER rotates, so corners never clip inside CourtDicePod3D!)
+        val readyScale = if (showReadyPulse) 1f + 0.042f * (readyPulseState?.value ?: 0f) else 1f
         Box(
             Modifier
                 .size(size)
                 .graphicsLayer {
-                    val pressScale = if (isPressed && enabled) 0.93f else 1f
+                    val pressScale = if (isPressed && enabled) 0.91f else readyScale
                     scaleX = pressScale
                     scaleY = pressScale
                 }
                 .clip(RoundedCornerShape(15.dp))
                 .background(
                     Brush.verticalGradient(
-                        colors = listOf(Color(0xFFF8FAFC), Color(0xFFE2E8F0), Color(0xFFCBD5E1)),
+                        colors = if (isVisualActive) {
+                            listOf(Color(0xFFFEF9C3), Color(0xFFE2E8F0), Color(0xFF94A3B8))
+                        } else {
+                            listOf(Color(0xFFF8FAFC), Color(0xFFE2E8F0), Color(0xFFCBD5E1))
+                        },
                     ),
                 )
                 .border(
                     width = if (isVisualActive) 2.8.dp else 2.dp,
-                    color = if (isVisualActive) LudoColors.GoldLight else Color.White.copy(alpha = 0.68f),
+                    brush = if (isVisualActive) {
+                        Brush.linearGradient(listOf(Color(0xFFFEF08A), LudoColors.Gold, Color(0xFFF59E0B)))
+                    } else {
+                        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.78f), Color(0xFF94A3B8).copy(alpha = 0.55f)))
+                    },
                     shape = RoundedCornerShape(15.dp),
                 )
                 .clickable(
@@ -1466,80 +1767,117 @@ fun Dice(
                     .fillMaxSize()
                     .graphicsLayer {
                         val deg = ((rotation.value % 90f) + 90f) % 90f
-                        val diagFit = 1f - 0.155f * sin(Math.toRadians(deg * 2.0)).toFloat()
-                        val effectiveScale = bounceScale.value * diagFit
-                        scaleX = effectiveScale
-                        scaleY = effectiveScale
+                        val diagFit = 1f - 0.175f * sin(Math.toRadians(deg * 2.0)).toFloat()
+                        scaleX = bounceScaleX.value * diagFit
+                        scaleY = bounceScaleY.value * diagFit
+                        translationY = -tossLift.value * 2.8f * density
                         rotationZ = rotation.value
-                        rotationX = tumbleTilt.value
-                        rotationY = -tumbleTilt.value * 0.75f
-                        cameraDistance = 10f * density
+                        rotationX = tumbleX.value
+                        rotationY = tumbleY.value
+                        cameraDistance = 12f * density
                     },
             ) {
                 val pad = this.size.width * 0.095f
                 val innerTl = Offset(pad, pad)
                 val innerSz = Size(this.size.width - pad * 2f, this.size.height - pad * 2f)
-                val innerCorner = CornerRadius(this.size.width * 0.21f)
+                val innerCorner = CornerRadius(this.size.width * 0.22f)
+                val isSixHighlight = shown == 6 && !isAnimatingRoll && !isOptimisticRolling && (postRollHold || isCurrentTurn)
 
-                val cubeBrush = if (isVisualActive) {
-                    Brush.linearGradient(
-                        colors = listOf(Color(0xFF38BDF8), Color(0xFF0284C7), Color(0xFF0369A1)),
+                val cubeBrush = when {
+                    isVisualActive -> Brush.linearGradient(
+                        colors = listOf(Color(0xFF38BDF8), Color(0xFF0284C7), Color(0xFF075985)),
                         start = innerTl,
                         end = Offset(innerTl.x + innerSz.width, innerTl.y + innerSz.height),
                     )
-                } else {
-                    Brush.linearGradient(
+                    isSixHighlight -> Brush.linearGradient(
+                        colors = listOf(Color(0xFFFFFFFF), Color(0xFFFFFBEB), Color(0xFFFDE68A)),
+                        start = innerTl,
+                        end = Offset(innerTl.x + innerSz.width, innerTl.y + innerSz.height),
+                    )
+                    else -> Brush.linearGradient(
                         colors = listOf(Color(0xFFFFFFFF), Color(0xFFF1F5F9), Color(0xFFCBD5E1)),
                         start = innerTl,
                         end = Offset(innerTl.x + innerSz.width, innerTl.y + innerSz.height),
                     )
                 }
 
-                // 3D drop shadow inside recessed tray
+                // 1. Dynamic 3D depth shadow inside recessed tray
+                val liftShadow = 0.34f + tossLift.value * 0.32f
                 drawRoundRect(
-                    color = Color.Black.copy(alpha = 0.22f),
-                    topLeft = innerTl + Offset(0f, pad * 0.34f),
+                    color = Color.Black.copy(alpha = 0.26f - tossLift.value * 0.10f),
+                    topLeft = innerTl + Offset(0f, pad * liftShadow),
                     size = innerSz,
                     cornerRadius = innerCorner,
                 )
+
+                // 2. Glossy beveled 3D cube body
                 drawRoundRect(
                     brush = cubeBrush,
                     topLeft = innerTl,
                     size = innerSz,
                     cornerRadius = innerCorner,
                 )
-                // Crisp subtle 3D inner bevel border
+
+                // 3. Crisp 3D rim bevel (bright top-left catchlight + subtle deep rim)
                 drawRoundRect(
-                    color = if (isVisualActive) Color(0xFFBAE6FD).copy(alpha = 0.45f) else Color(0xFF94A3B8).copy(alpha = 0.42f),
+                    brush = Brush.linearGradient(
+                        colors = if (isVisualActive) {
+                            listOf(Color.White.copy(alpha = 0.65f), Color(0xFF7DD3FC).copy(alpha = 0.35f), Color(0xFF0C4A6E).copy(alpha = 0.55f))
+                        } else {
+                            listOf(Color.White.copy(alpha = 0.90f), Color(0xFF94A3B8).copy(alpha = 0.35f), Color(0xFF64748B).copy(alpha = 0.50f))
+                        },
+                        start = innerTl,
+                        end = Offset(innerTl.x + innerSz.width, innerTl.y + innerSz.height),
+                    ),
                     topLeft = innerTl,
                     size = innerSz,
                     cornerRadius = innerCorner,
-                    style = Stroke(width = this.size.width * 0.022f),
-                )
-                // Top-edge specular gleam kept compact at top rim so it never washes out top-row pips
-                drawRoundRect(
-                    color = Color.White.copy(alpha = if (isVisualActive) 0.20f else 0.32f),
-                    topLeft = innerTl + Offset(pad * 0.36f, pad * 0.18f),
-                    size = Size(innerSz.width - pad * 0.72f, innerSz.height * 0.19f),
-                    cornerRadius = CornerRadius(this.size.width * 0.12f),
+                    style = Stroke(width = this.size.width * 0.028f),
                 )
 
+                // 4. Compact top-edge glass sheen (sweeps brighter during active spin!)
+                val sheenAlpha = when {
+                    isAnimatingRoll || isOptimisticRolling -> 0.34f
+                    isVisualActive -> 0.22f
+                    else -> 0.36f
+                }
+                drawRoundRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(Color.White.copy(alpha = sheenAlpha), Color.Transparent),
+                        startY = innerTl.y,
+                        endY = innerTl.y + innerSz.height * 0.28f,
+                    ),
+                    topLeft = innerTl + Offset(pad * 0.32f, pad * 0.16f),
+                    size = Size(innerSz.width - pad * 0.64f, innerSz.height * 0.22f),
+                    cornerRadius = CornerRadius(this.size.width * 0.14f),
+                )
+
+                // 5. Deeply recessed 3D concave pip dimples with specular inner glint
                 val pips = pipLayout[shown] ?: pipLayout[6]!!
                 val pipColor = when {
+                    isVisualActive && shown == 6 -> Color(0xFFFEF08A)
                     isVisualActive -> Color.White
                     shown == 6 || shown == 1 -> LudoColors.Red
                     else -> Color(0xFF0F172A)
                 }
-                val pipShadowColor = if (isVisualActive) {
-                    Color(0xFF082F49).copy(alpha = 0.42f)
+                val pipRecessRim = if (isVisualActive) {
+                    Color(0xFF082F49).copy(alpha = 0.52f)
                 } else {
-                    Color.Black.copy(alpha = 0.20f)
+                    Color.Black.copy(alpha = 0.24f)
                 }
-                val r = if (shown == 1) this.size.width * 0.112f else this.size.width * 0.080f
+                val r = if (shown == 1) this.size.width * 0.118f else this.size.width * 0.082f
                 for (p in pips) {
                     val c = Offset(p.x * this.size.width, p.y * this.size.height)
-                    drawCircle(pipShadowColor, r * 1.10f, c + Offset(0f, r * 0.16f))
+                    // Recessed concave dimple shadow
+                    drawCircle(pipRecessRim, r * 1.12f, c + Offset(0f, r * 0.15f))
+                    // Glossy pip body
                     drawCircle(pipColor, r, c)
+                    // Subtle top-left specular dot for realistic polished enamel feel
+                    drawCircle(
+                        color = Color.White.copy(alpha = if (isVisualActive) 0.55f else 0.42f),
+                        radius = r * 0.32f,
+                        center = Offset(c.x - r * 0.26f, c.y - r * 0.28f),
+                    )
                 }
             }
         }

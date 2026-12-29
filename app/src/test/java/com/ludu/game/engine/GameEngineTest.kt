@@ -163,7 +163,8 @@ class GameEngineTest {
             s.players[0].copy(tokens = listOf(49, -1, -1, -1), captures = 0),
             s.players[1],
         ))
-        assertTrue(e.legalMoves(s, 0, 3).isEmpty())
+        // With 0 captures, token loops onto main track (49 + 3 -> rel 1) and does NOT enter home column (>= 51)
+        assertEquals(1, e.target(s, owner = 0, token = 0, dice = 3))
 
         s = s.copy(players = listOf(
             s.players[0].copy(tokens = listOf(0, -1, -1, -1), captures = 1),

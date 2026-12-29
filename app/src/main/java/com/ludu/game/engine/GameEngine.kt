@@ -106,16 +106,23 @@ class GameEngine(
             if (!canReleaseFromYard(state, owner)) return null
             to = 0
         } else {
-            var t = from + dice
-            if (t > Board.FINISH) {
+            val mustLoopTrack = rules.mustCaptureToEnterHome &&
+                from <= Board.LAST_TRACK &&
+                from + dice > Board.LAST_TRACK &&
+                sideCaptures(state, owner) == 0
+            var t = if (mustLoopTrack) {
+                (from + dice) % (Board.LAST_TRACK + 1)
+            } else {
+                from + dice
+            }
+            if (!mustLoopTrack && t > Board.FINISH) {
                 if (rules.exactRollToFinish) return null
                 t = Board.FINISH
             }
-            if (rules.mustCaptureToEnterHome && from <= Board.LAST_TRACK && t > Board.LAST_TRACK && sideCaptures(state, owner) == 0) {
-                return null
-            }
             if (rules.blockadeEnabled) {
-                for (r in (from + 1)..minOf(t, Board.LAST_TRACK)) {
+                val trackSteps = if (mustLoopTrack) dice else minOf(t, Board.LAST_TRACK) - from
+                for (step in 1..trackSteps) {
+                    val r = (from + step) % (Board.LAST_TRACK + 1)
                     if (opponentBlockAt(state, owner, Board.absolute(p.color, r)!!)) return null
                 }
             }
@@ -203,6 +210,20 @@ class GameEngine(
         }
     }
 
+    /** Returns the indices in [GameState.pendingDice] that currently have at least one legal move. */
+    fun playablePendingDieIndices(state: GameState): Set<Int> {
+        if (state.phase != Phase.MOVE || state.pendingDice.isEmpty()) return emptySet()
+        val playableValues = HashMap<Int, Boolean>(4)
+        return buildSet {
+            state.pendingDice.forEachIndexed { idx, die ->
+                val ok = playableValues.getOrPut(die) {
+                    legalMoves(state.copy(dice = die, activeDieIndex = idx)).isNotEmpty()
+                }
+                if (ok) add(idx)
+            }
+        }
+    }
+
     /** Switches which queued die in [GameState.pendingDice] will be played next (stackedDiceRoll mode). */
     fun selectPendingDie(state: GameState, index: Int): GameState {
         if (state.phase != Phase.MOVE || index !in state.pendingDice.indices) return state
@@ -211,7 +232,12 @@ class GameEngine(
         val probe = state.copy(dice = chosenDie, activeDieIndex = index)
         val moves = legalMoves(probe)
         if (moves.isEmpty()) return state
-        return probe.copy(movable = moves, version = state.version + 1)
+        // Emit EventType.NONE so UI never replays the previous token hop animation/SFX or locks touches!
+        return probe.copy(
+            movable = moves,
+            version = state.version + 1,
+            lastEvent = GameEvent(EventType.NONE, player = state.current, dice = chosenDie),
+        )
     }
 
     private fun enterMoveWithQueue(
@@ -301,13 +327,25 @@ class GameEngine(
                 val hitIndices = opp.tokens.indices.filter { Board.absolute(opp.color, opp.tokens[it]) == abs }
                 if (hitIndices.isEmpty()) continue
                 if (rules.doubleIsSafe && sideTokensAt(tempState, q, abs) >= 2) continue
-                players[q] = opp.copy(tokens = opp.tokens.mapIndexed { idx, rel -> if (idx in hitIndices) Board.YARD else rel })
+                val lostStepPoints = hitIndices.sumOf { idx ->
+                    val rel = opp.tokens[idx].coerceAtLeast(0)
+                    // Token 0 started on square 0 with 0 release points when startWithOneOut is enabled; other tokens earned +1 on release.
+                    if (idx == 0 && rules.startWithOneOut) rel else rel + 1
+                }
+                players[q] = opp.copy(
+                    tokens = opp.tokens.mapIndexed { idx, rel -> if (idx in hitIndices) Board.YARD else rel },
+                    score = (opp.score - lostStepPoints).coerceAtLeast(0),
+                )
                 captured += hitIndices.size
                 victim = q
                 hitIndices.forEach { idx -> capturedList += MoveChoice(q, idx) }
             }
         }
-        val stepPoints = if (from == Board.YARD) 1 else (to - from).coerceAtLeast(0)
+        val stepPoints = when {
+            from == Board.YARD -> 1
+            to >= from -> to - from
+            else -> (Board.LAST_TRACK - from) + 1 + to
+        }
         val reachedHome = to == Board.FINISH
         val gainedScore = stepPoints + captured * RUSH_CAPTURE_BONUS + if (reachedHome) RUSH_HOME_BONUS else 0
         players[roller] = players[roller].copy(
@@ -467,6 +505,8 @@ class GameEngine(
     /**
      * Forfeits/skips the current player's turn (e.g. when they do not respond within 30s)
      * and immediately starts the next unfinished player's turn in [Phase.ROLL].
+     * Emits `EventType.NO_MOVE` with `dice = 0` so all peers distinguish a timeout skip from
+     * an actual no-move dice roll (`dice in 1..6`) while remaining 100% compatible with protocol v6.
      */
     fun skipTurn(state: GameState): GameState {
         if (state.phase == Phase.OVER) return state
@@ -478,7 +518,7 @@ class GameEngine(
         return nextTurn(
             state = bumped,
             extraTurn = false,
-            event = GameEvent(EventType.NO_MOVE, player = skippedPlayer, dice = state.dice),
+            event = GameEvent(EventType.NO_MOVE, player = skippedPlayer, dice = 0),
         )
     }
 

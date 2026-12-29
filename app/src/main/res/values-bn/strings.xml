@@ -323,8 +323,8 @@
     <string name="profile_popup_title">খেলোয়াড় প্রোফাইল</string>
     <string name="profile_view_all_stats">সম্পূর্ণ রেকর্ড দেখুন</string>
     <string name="profile_close_btn">ঠিক আছে</string>
-    <string name="standard_rules_card_title">সাধারণ লুডু নিয়মাবলী (সব সাধারণ মোড)</string>
-    <string name="standard_rules_summary">• ছক্কায় ৬ উঠলে ঘর থেকে গুটি বের হবে এবং অতিরিক্ত দান পাওয়া যাবে।\n• পরপর ৩ বার ৬ উঠলে সেই দান বাতিল হবে।\n• স্টার (★) ও শুরুর রঙিন ঘরে গুটি নিরাপদ থাকবে (কাটা যাবে না)।\n• প্রতিপক্ষের গুটি কাটলে এবং নিজের গুটি ঘরে তুললে অতিরিক্ত দান পাওয়া যাবে।\n• মূল ঘরে ঢুকতে সঠিক সংখ্যার দান প্রয়োজন।</string>
+    <string name="standard_rules_card_title">সাধারণ লুডু কিং নিয়মাবলী (সব সাধারণ মোড)</string>
+    <string name="standard_rules_summary">• গুটি বের করা ও শুরু: ঘর (Yard) থেকে গুটি মাঠে নামাতে ৬ তুলতে হবে। ২ জনের খেলায় খেলোয়াড়রা সবসময় বিপরীত কোণে বসে।\n• ঘড়ির কাঁটার দিকে চাল ও সঠিক দান: ছক্কায় যে সংখ্যা উঠবে ১টি গুটি ঠিক তত ঘর এগোবে। মাঝের হোমে ঢুকতে একদম সঠিক সংখ্যার দান লাগবে।\n• ৮টি নিরাপদ ঘর (Safe Zones): ৪টি রঙিন শুরুর ঘর ও ৪টি স্টার (★) ঘর সম্পূর্ণ নিরাপদ — এখানে কোনো গুটি কাটা যাবে না। হোম কলামও ১০০% নিরাপদ।\n• জোড়া গুটি ও জোড়ায়ে জোড়া কাটা: একই রঙের (বা দলের) ২টি গুটি এক ঘরে থাকলে ১টি বিপক্ষ গুটি তাদের কাটতে পারে না — তবে নিজের ২টি গুটি (জোড়া) ঐ ঘরে এনে প্রতিপক্ষের জোড়া কাটা যাবে।\n• বোনাস দান: ৬ উঠলে (বৈধ চাল থাকলে), প্রতিপক্ষের গুটি কাটলে অথবা নিজের গুটি হোমে পৌঁছালে ১টি অতিরিক্ত দান পাওয়া যাবে।\n• পরপর ৩ ছক্কায় পালা বাতিল: পরপর ৩ বার ৬ উঠলে ৩য় দান বাতিল হয়ে পালা পরের জনে যাবে (আগের ২ চাল বহাল থাকবে)।\n• ৩-লাইফ টাইমার ও অটো-মুভ: টাইমার চালু থাকলে প্রতিটি খেলোয়াড় ৩টি লাইফ (♥♥♥) পায়। সময় শেষ হলে ১টি লাইফ কমে (দান তোলা থাকলে গুটি অটো চলবে); ৩ বার মিস করলে AI দায়িত্ব নেয়। ১টি মাত্র বৈধ চাল থাকলে গুটি অটো চলে।\n• কুইক মোড: ১টি গুটি হোমে তুললেই জয়, তবে ১টি গুটি না কাটা পর্যন্ত হোম লক (🔒) থাকে — না কাটা পর্যন্ত গুটি বোর্ডে ঘুরতে থাকবে।\n• ৫ মিনিটের রাশ মোড: প্রতি ধাপে +১, গুটি কাটলে +১৫ ও হোমে তুললে +৫৬ পয়েন্ট; নিজের গুটি কাটা পড়লে ঐ গুটির ধাপ বিয়োগ হবে।\n• অ্যারো / ব্লিটজ / মাস্টার ও টিম আপ (২v২): অ্যারোতে সবুজ তীরে +৪ লাফ; ব্লিটজে ২ গুটির দ্রুত খেলা; মাস্টারে ব্লকেড পথ বন্ধ করে; সাধারণ ২v২-এ নিজের ৪ গুটি হোমে উঠলে পার্টনারের গুটি চালানো যায়।</string>
     <string name="team_2v2_only_rules_title">টিম লুডু (২ বনাম ২) — আঞ্চলিক নিয়ম</string>
     <string name="team_2v2_only_rules_note">এই আঞ্চলিক নিয়মগুলো শুধুমাত্র \"টিম লুডু (২ বনাম ২)\" মোডের জন্য প্রযোজ্য। অন্য সব মোডে সাধারণ লুডুর নিয়ম চলবে।</string>
     <string name="select_variation">খেলার ধরন বেছে নিন</string>
@@ -335,7 +335,7 @@
     <string name="variation_classic_desc">সাধারণ লুডুর নিয়ম — ৪টি গুটি ঘরে তুলে জিতুন</string>
     <string name="variation_arrow_desc">সবুজ অ্যারো ঘরে পড়লে গুটি ৪ ঘর সামনে লাফিয়ে যাবে</string>
     <string name="variation_blitz_desc">দ্রুত ম্যাচ — ১টি গুটি বাইরে থেকেই শুরু, ২ গুটিতে জয়</string>
-    <string name="variation_master_desc">ঘরে ঢুকতে ১টি গুটি কাটতে হবে, জোড়া গুটি নিরাপদ ও ব্লক করে</string>
+    <string name="variation_master_desc">ঘরে ঢুকতে ১টি কাটতে হবে (না কাটা পর্যন্ত ঘুরবে), জোড়া গুটি নিরাপদ ও ব্লক করে</string>
     <string name="choose_name_and_color">নাম ও রঙ বেছে নিন</string>
     <string name="tap_color_to_change_hint">রঙ বদলাতে গুটির আইকনে ট্যাপ করুন</string>
     <string name="play_team_up_mode">জোড়া খেলা / টিম আপ (২ বনাম ২)</string>
@@ -388,11 +388,11 @@
     <string name="online_join_code_title">রুম কোড দিয়ে যোগ দিন</string>
     <string name="rematch_ready_status">প্লে এগেইন: %1$s/%2$s জন প্রস্তুত ✓</string>
     <string name="rematch_waiting_btn">অপেক্ষা করুন…</string>
-    <string name="player_offline_board_banner">%1$s অফলাইন হয়ে গেছে!</string>
+    <string name="player_offline_board_banner">%1$s অফলাইন · AI খেলছে</string>
     <string name="variation_quick">কুইক</string>
     <string name="variation_rush">রাশ</string>
-    <string name="variation_quick_desc">লুডু কিং কুইক — ১টি গুটি ঘরে তুললেই জয়, ঘরে ঢুকতে ১টি গুটি কাটতে হবে</string>
-    <string name="variation_rush_desc">৫ মিনিটের রাশ — চাল, কাটা (+১৫) ও ঘরে তোলা (+৫৬) পয়েন্টে সর্বোচ্চ স্কোরধারী জয়ী</string>
+    <string name="variation_quick_desc">লুডু কিং কুইক — ১টি গুটি হোমে তুললেই জয়; ঘরে ঢুকতে ১টি কাটতে হবে (না কাটা পর্যন্ত ঘুরবে)</string>
+    <string name="variation_rush_desc">৫ মিনিটের রাশ — ধাপ (+১), কাটা (+১৫) ও হোম (+৫৬) পয়েন্ট; কাটা পড়লে হারানো ধাপ বিয়োগ হবে</string>
     <string name="missed_turns_ai_takeover">%1$s ৩ বার দান মিস করায় AI চালু হয়েছে</string>
     <string name="rush_score_pts">%1$s পয়েন্ট</string>
     <string name="home_sec_standard">স্ট্যান্ডার্ড লুডু (লুডু কিং নিয়ম)</string>
@@ -403,6 +403,8 @@
     <string name="team_my_rules_short">⚙️ আমার নিয়ম</string>
     <string name="home_wins_pill">%1$s জয়</string>
     <string name="turn_skipped_timeout">%1$s সময়মতো চাল না দেওয়ায় চাল বাদ হয়েছে!</string>
+    <string name="turn_timeout_auto_moved">%1$s-এর সময় শেষ — গুটি অটো চালানো হয়েছে!</string>
+    <string name="six_streak_warn">৬×২ ⚠</string>
     <string name="team_ludu_online">অনলাইন (দূরের বন্ধু · ভয়েস চ্যাটসহ)</string>
     <string name="mode_card_wifi_bt">ওয়াইফাই ও ব্লুটুথ</string>
     <string name="mp_hub_nearby_title">ওয়াইফাই ও ব্লুটুথ (কাছাকাছি)</string>
@@ -412,4 +414,6 @@
     <string name="reconnect_online_banner_desc">অনলাইন রুম #%1$s-এর চলমান ম্যাচে আপনার আসনে ফিরে যান</string>
     <string name="host_recovery_online_desc">অনলাইন রুম (#%1$s) পুনরায় চালু করুন যাতে খেলোয়াড়রা নিজেদের আসনে ফিরতে পারে</string>
     <string name="online_host_recovered_status">অনলাইন রুম #%1$s পুনরায় চালু হয়েছে — খেলোয়াড়দের অপেক্ষায়…</string>
+    <string name="player_offline_ai_badge">অফলাইন · AI</string>
+    <string name="partner_coop_can_move">🤝 আপনি চাইলে পার্টনারের গুটি চালতে পারেন!</string>
 </resources>

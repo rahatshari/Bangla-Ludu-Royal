@@ -100,6 +100,50 @@ data class ChatBubble(
 )
 
 /**
+ * Authorization helper for 2v2 live partner co-op token & queued-die control.
+ * - Dice rolling remains strictly owned by the active seat.
+ * - During [Phase.MOVE], in any 2v2 team match (`rules.teamPlay`), both the active human player
+ *   AND their live human partner on the same team can legally move tokens or select queued dice.
+ * - Opponents and AI seats are never cross-authorized.
+ */
+object TeamCoopAuth {
+    fun canClientActOnMove(
+        rules: RuleSet,
+        seats: List<Seat>,
+        currentPlayerIndex: Int,
+        clientId: String,
+    ): Boolean {
+        if (clientId.isEmpty()) return false
+        val activeSeat = seats.getOrNull(currentPlayerIndex) ?: return false
+        val ownedByClient: (Seat) -> Boolean = { it.type == SeatType.REMOTE && it.owner == clientId }
+        if (ownedByClient(activeSeat)) return true
+        if (!rules.teamPlay || activeSeat.type == SeatType.AI) return false
+        val activeTeamId = activeSeat.color.teamId
+        return seats.any { seat -> seat.color.teamId == activeTeamId && ownedByClient(seat) }
+    }
+
+    fun canDeviceActOnMove(
+        mode: Mode,
+        rules: RuleSet,
+        seats: List<Seat>,
+        currentPlayerIndex: Int,
+        myClientId: String,
+    ): Boolean {
+        val activeSeat = seats.getOrNull(currentPlayerIndex) ?: return false
+        val ownsSeat: (Seat) -> Boolean = { seat ->
+            when (mode) {
+                Mode.LOCAL, Mode.HOST -> seat.type == SeatType.LOCAL
+                Mode.CLIENT -> seat.type == SeatType.REMOTE && seat.owner == myClientId
+            }
+        }
+        if (ownsSeat(activeSeat)) return true
+        if (!rules.teamPlay || activeSeat.type == SeatType.AI) return false
+        val activeTeamId = activeSeat.color.teamId
+        return seats.any { seat -> seat.color.teamId == activeTeamId && ownsSeat(seat) }
+    }
+}
+
+/**
  * Immutable snapshot driving Compose-side smooth [androidx.compose.animation.core.Animatable]
  * progress and 1-Hz integer second countdown without 100ms ViewModel polling (Phase 2 Pillar 2).
  */
@@ -392,9 +436,14 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     private var onlineAutoReconnectJob: Job? = null
     private var realtimePingJob: Job? = null
     private var optimisticRollTimeoutJob: Job? = null
+    private var optimisticRollBaseRollId: Int = -1
+    private var optimisticRollPlayer: Int = -1
     private var suppressNextRollSfxForRollId: Boolean = false
     private var pendingOptimisticBaseVersion: Int = -1
     private var pendingOptimisticUntilMs: Long = 0L
+    private var lastCoopMoveAtMs: Long = 0L
+    private var lastCoopMoveActorId: String = ""
+    private var lastCoopMoveChoice: MoveChoice? = null
     private var lastBroadcastGameSeats: List<Seat> = emptyList()
     private var autoJob: Job? = null
     private var timerJob: Job? = null
@@ -929,13 +978,16 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         val saved = savedMatch ?: return
         leave()
         mode = Mode.LOCAL
-        isTeamLuduSession = saved.rules.teamPlay
+        val isCustomTeam = saved.rules.isCustomTeamLudu()
+        isTeamLuduSession = isCustomTeam
+        offlineVariation = saved.rules.detectVariation()
+        offlineTeamUp = saved.rules.teamPlay && !isCustomTeam
         lobbyFlavor = when {
             saved.seats.any { it.type == SeatType.AI } -> LobbyFlavor.VS_COMPUTER
-            saved.rules.teamPlay -> LobbyFlavor.TEAM_2V2
+            isCustomTeam -> LobbyFlavor.TEAM_2V2
             else -> LobbyFlavor.PASS_AND_PLAY
         }
-        rules = if (saved.rules.teamPlay) saved.rules else RuleSet.standardLudo(saved.rules.turnTimerSeconds)
+        rules = saved.rules
         engine = GameEngine(rules)
         gameSeats = saved.seats
         game = saved.state
@@ -943,6 +995,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         undoController.clear()
         screen = Screen.GAME
         startTurnTimer()
+        startRushTimer()
         runAutomation()
     }
 
@@ -1149,6 +1202,31 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     val isMyTurn: Boolean get() = game?.let { it.phase != Phase.OVER && canControl(it.current) } ?: false
 
+    /**
+     * True when this device can move tokens or pick queued dice right now:
+     * - Always true for the active turn owner (`canControl(g.current)`).
+     * - In 2v2 Team Play (`rules.teamPlay`), ALSO true for the active human player's live human partner
+     *   so partners can seamlessly help move each other's tokens online ("আমিও চালতে পারব আমার পার্টনার চাইলেও চেলে দিতে পারবে")!
+     */
+    val canMoveCurrentTurn: Boolean
+        get() {
+            val g = game ?: return false
+            if (g.phase != Phase.MOVE) return false
+            return TeamCoopAuth.canDeviceActOnMove(
+                mode = mode,
+                rules = rules,
+                seats = gameSeats,
+                currentPlayerIndex = g.current,
+                myClientId = myClientId,
+            )
+        }
+
+    /** Returns which queued dice indices in [GameState.pendingDice] currently have at least one legal move. */
+    fun playablePendingDieIndices(): Set<Int> {
+        val g = game ?: return emptySet()
+        return engine.playablePendingDieIndices(g)
+    }
+
     /** The primary player's own court colour on this device — always anchored at Bottom-Right (`ডান পাশের নিচে`). */
     val myPrimaryCourtColor: PlayerColor
         get() {
@@ -1170,12 +1248,16 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         if (mode == Mode.CLIENT) {
             if (optimisticRollingColor != null) return
             optimisticRollingColor = g.currentPlayer.color
+            optimisticRollBaseRollId = g.rollId
+            optimisticRollPlayer = g.current
             suppressNextRollSfxForRollId = true
             sfx.playDiceRoll()
             optimisticRollTimeoutJob?.cancel()
             optimisticRollTimeoutJob = viewModelScope.launch {
                 delay(3_600L)
                 optimisticRollingColor = null
+                optimisticRollBaseRollId = -1
+                optimisticRollPlayer = -1
                 suppressNextRollSfxForRollId = false
             }
             sendToHost(Msg.Roll)
@@ -1186,7 +1268,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onTokenClicked(choice: MoveChoice) {
         val g = game ?: return
-        if (!isMyTurn || g.phase != Phase.MOVE || choice !in g.movable) return
+        if (!canMoveCurrentTurn || g.phase != Phase.MOVE || choice !in g.movable) return
+        autoJob?.cancel()
         if (mode == Mode.CLIENT) {
             val now = System.currentTimeMillis()
             pendingOptimisticBaseVersion = g.version
@@ -1197,13 +1280,15 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             startTurnTimer()
             sendToHost(Msg.Move(choice))
         } else {
-            applyMove(choice, byHuman = true)
+            if (mode == Mode.HOST && isSimultaneousPartnerDuplicate("host", choice)) return
+            applyMove(choice, byHuman = true, actorId = "host")
         }
     }
 
     fun onSelectPendingDie(index: Int) {
         val g = game ?: return
-        if (!isMyTurn || g.phase != Phase.MOVE || index !in g.pendingDice.indices) return
+        if (!canMoveCurrentTurn || g.phase != Phase.MOVE || index !in g.pendingDice.indices) return
+        autoJob?.cancel()
         if (mode == Mode.CLIENT) {
             val now = System.currentTimeMillis()
             val predicted = engine.selectPendingDie(g, index)
@@ -1293,9 +1378,23 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         setState(engine.roll(g, engine.rollDice(g)))
     }
 
-    private fun applyMove(choice: MoveChoice, byHuman: Boolean = false) {
+    private fun isSimultaneousPartnerDuplicate(actorId: String, choice: MoveChoice): Boolean {
+        val now = System.currentTimeMillis()
+        return rules.teamPlay &&
+            lastCoopMoveChoice == choice &&
+            lastCoopMoveActorId.isNotEmpty() &&
+            lastCoopMoveActorId != actorId &&
+            (now - lastCoopMoveAtMs) < 450L
+    }
+
+    private fun applyMove(choice: MoveChoice, byHuman: Boolean = false, actorId: String = "") {
         val g = game ?: return
         if (g.phase != Phase.MOVE || choice !in g.movable) return
+        if (actorId.isNotEmpty()) {
+            lastCoopMoveAtMs = System.currentTimeMillis()
+            lastCoopMoveActorId = actorId
+            lastCoopMoveChoice = choice
+        }
         val next = engine.move(g, choice)
         if (byHuman && mode == Mode.LOCAL && g.movable.size > 1) {
             undoController.recordHumanMove(before = g, after = next)
@@ -1608,29 +1707,39 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         if (cur.phase == Phase.OVER) return
         val seat = gameSeats.getOrNull(cur.current)
         val timedOutName = seat?.name ?: cur.currentPlayer.name
+        val willAutoMoveOnTimeout = !rules.stackedDiceRoll && cur.phase == Phase.MOVE && cur.movable.isNotEmpty()
+        var aiTookOver = false
         if (rules.maxMissedTurns > 0 && seat != null && (seat.type == SeatType.LOCAL || seat.type == SeatType.REMOTE)) {
             val (updated, exceeded) = engine.recordMissedTurn(cur, cur.current)
             cur = updated
             if (exceeded) {
+                aiTookOver = true
                 val aiSuffix = str(R.string.computer)
                 gameSeats = gameSeats.mapIndexed { idx, s ->
                     if (idx == cur.current) s.copy(type = SeatType.AI, name = "${s.name} ($aiSuffix)", avatar = "🤖") else s
                 }
                 status = Status(R.string.missed_turns_ai_takeover, timedOutName)
-            } else {
-                status = Status(R.string.turn_skipped_timeout, timedOutName)
             }
-        } else {
-            status = Status(R.string.turn_skipped_timeout, timedOutName)
+        }
+        if (!aiTookOver) {
+            status = if (willAutoMoveOnTimeout) {
+                Status(R.string.turn_timeout_auto_moved, timedOutName)
+            } else {
+                Status(R.string.turn_skipped_timeout, timedOutName)
+            }
         }
         undoController.clear()
-        setState(engine.skipTurn(cur))
+        if (willAutoMoveOnTimeout) {
+            val autoChoice = Ai.chooseMove(engine, cur, AiDifficulty.MEDIUM)
+            setState(engine.move(cur, autoChoice))
+        } else {
+            setState(engine.skipTurn(cur))
+        }
     }
 
-    /** Plays computer turns and auto-moves only when all movable options are identical (same player & position). */
+    /** Plays computer turns (Host/Local) and auto-moves single distinct legal moves strictly on the controlling device. */
     private fun runAutomation(disconnectGraceMs: Long = 0L) {
         autoJob?.cancel()
-        if (mode == Mode.CLIENT) return
         val s = game ?: return
         if (s.phase == Phase.OVER) return
         val seat = gameSeats.getOrNull(s.current) ?: return
@@ -1640,7 +1749,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             captureReturnMsFor(s.lastEvent.capturedTokens.size)
         val rollWaitMs = maxOf(ROLL_DELAY, prevAnimMs + 360L)
 
-        if (seat.type == SeatType.AI) {
+        if (mode != Mode.CLIENT && seat.type == SeatType.AI) {
             val rng = kotlin.random.Random.Default
             val baseDelay = if (justRolled) {
                 val distinctChoices = s.movable.map { it.player to s.players[it.player].tokens[it.token] }.distinct().size
@@ -1670,14 +1779,26 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                     applyMove(Ai.chooseMove(engine, s, aiDifficulty))
                 }
             }
-        } else if (s.phase == Phase.MOVE && autoMove) {
-            // Never auto-choose between own token and partner's token!
+        } else if (s.phase == Phase.MOVE && autoMove && canControl(s.current)) {
+            // Never auto-choose between own token and partner's token, never hijack a remote client's seat,
+            // and never hijack a multi-die choice (e.g. [6, 3] or [6, 6, 3]) when more than one distinct die value is playable!
+            val distinctPlayableDieValues = if (s.pendingDice.size > 1) {
+                engine.playablePendingDieIndices(s).map { s.pendingDice[it] }.distinct().size
+            } else {
+                1
+            }
             val distinct = s.movable.map { it.player to s.players[it.player].tokens[it.token] }.distinct()
-            if (distinct.size == 1) {
+            if (distinct.size == 1 && distinctPlayableDieValues <= 1) {
+                val choice = s.movable.first()
                 autoJob = viewModelScope.launch {
                     delay(MOVE_DELAY)
-                    if (game?.version != version) return@launch
-                    applyMove(s.movable.first())
+                    val cur = game ?: return@launch
+                    if (cur.version != version || cur.phase != Phase.MOVE || !canControl(cur.current)) return@launch
+                    if (mode == Mode.CLIENT) {
+                        onTokenClicked(choice)
+                    } else {
+                        applyMove(choice)
+                    }
                 }
             }
         }
@@ -1788,8 +1909,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
 
-        isTeamLuduSession = snap.rules.teamPlay
-        rules = if (snap.rules.teamPlay) snap.rules else RuleSet.standardLudo(snap.rules.turnTimerSeconds)
+        val isCustomTeam = snap.rules.isCustomTeamLudu()
+        isTeamLuduSession = isCustomTeam
+        offlineVariation = snap.rules.detectVariation()
+        offlineTeamUp = snap.rules.teamPlay && !isCustomTeam
+        rules = snap.rules
         engine = GameEngine(rules)
         seats = snap.lobbySeats
         gameSeats = restoredGameSeats
@@ -1812,6 +1936,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         startRealtimePingLoop()
         launchHostAcceptLoop(transportKind, roomPin, preferredOnlineCode = snap.onlineRoomCode)
         startTurnTimer()
+        startRushTimer()
         runAutomation(disconnectGraceMs = HOST_RECOVERY_GRACE_MS)
     }
 
@@ -2106,15 +2231,17 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                     link.close("invalid_move")
                     return
                 }
-                if (g.phase == Phase.MOVE && gameSeats.getOrNull(g.current)?.ownedBy(cid) == true && msg.choice in g.movable) {
-                    applyMove(msg.choice)
+                val authorized = TeamCoopAuth.canClientActOnMove(rules, gameSeats, g.current, cid)
+                if (g.phase == Phase.MOVE && authorized && msg.choice in g.movable && !isSimultaneousPartnerDuplicate(cid, msg.choice)) {
+                    applyMove(msg.choice, actorId = cid)
                 }
             }
             is Msg.SelectDie -> {
                 val cid = link.clientId
                 if (cid.isEmpty()) { link.close("unauthenticated"); return }
                 val g = game ?: return
-                if (g.phase == Phase.MOVE && gameSeats.getOrNull(g.current)?.ownedBy(cid) == true && msg.index in g.pendingDice.indices) {
+                val authorized = TeamCoopAuth.canClientActOnMove(rules, gameSeats, g.current, cid)
+                if (g.phase == Phase.MOVE && authorized && msg.index in g.pendingDice.indices) {
                     applySelectPendingDie(msg.index)
                 }
             }
@@ -2177,10 +2304,6 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
         if (inGame) {
             gameSeats = newGameSeats
-            status = Status(
-                if (link.closeReason == Link.REASON_TIMEOUT) R.string.connection_timeout else R.string.player_disconnected_temp,
-                session.name,
-            )
             val curGame = game
             if (curGame != null) {
                 persistHostSessionIfNeeded(curGame)
@@ -2757,15 +2880,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 connecting = false
                 isResyncingNetwork = false
                 seats = msg.seats
-                isTeamLuduSession = msg.rules.teamPlay &&
-                    (
-                        msg.rules.partnerSharedControl ||
-                            msg.rules.stackedDiceRoll ||
-                            msg.rules.lastTokenCaptureNeedsBonus ||
-                            !msg.rules.starSquaresSafe ||
-                            msg.rules.customRules.isNotEmpty() ||
-                            msg.rules.releaseValues != setOf(6)
-                        )
+                isTeamLuduSession = msg.rules.isCustomTeamLudu()
+                offlineVariation = msg.rules.detectVariation()
+                offlineTeamUp = msg.rules.teamPlay && !isTeamLuduSession
                 rules = msg.rules
                 if (screen != Screen.LOBBY && screen != Screen.RULES) screen = Screen.LOBBY
             }
@@ -2781,9 +2898,16 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 isResyncingNetwork = false
                 optimisticRollTimeoutJob?.cancel()
                 optimisticRollingColor = null
+                optimisticRollBaseRollId = -1
+                optimisticRollPlayer = -1
                 suppressNextRollSfxForRollId = false
                 pendingOptimisticBaseVersion = -1
-                isTeamLuduSession = msg.rules.teamPlay
+                lastCoopMoveAtMs = 0L
+                lastCoopMoveActorId = ""
+                lastCoopMoveChoice = null
+                isTeamLuduSession = msg.rules.isCustomTeamLudu()
+                offlineVariation = msg.rules.detectVariation()
+                offlineTeamUp = msg.rules.teamPlay && !isTeamLuduSession
                 rules = msg.rules
                 engine = GameEngine(msg.rules)
                 gameSeats = msg.seats
@@ -2800,6 +2924,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 if (screen != Screen.RULES) screen = Screen.GAME else screenBeforeRules = Screen.GAME
                 startTurnTimer()
                 startRushTimer()
+                runAutomation()
             }
             is Msg.State -> {
                 if (!ProtocolValidator.isValidActiveSeats(msg.seats) ||
@@ -2883,9 +3008,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun applyAuthoritativeClientState(newSeats: List<Seat>, authState: GameState) {
         val now = System.currentTimeMillis()
-        // Ignore stale pre-move echo that was already in transit when the user tapped a token locally
+        // Ignore stale pre-move or older intermediate echoes that were already in transit during rapid two-sixes play
         if (pendingOptimisticBaseVersion >= 0 &&
-            authState.version == pendingOptimisticBaseVersion &&
+            authState.version <= pendingOptimisticBaseVersion &&
             now < pendingOptimisticUntilMs
         ) {
             return
@@ -2900,9 +3025,17 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             clientLink?.lastRttMs?.takeIf { it > 0L }?.let { networkPingMs = it }
         }
 
-        optimisticRollTimeoutJob?.cancel()
         val wasOptimisticRolling = optimisticRollingColor != null
-        optimisticRollingColor = null
+        val rollResolved = !wasOptimisticRolling ||
+            authState.rollId > optimisticRollBaseRollId ||
+            authState.current != optimisticRollPlayer ||
+            authState.phase != Phase.ROLL
+        if (rollResolved) {
+            optimisticRollTimeoutJob?.cancel()
+            optimisticRollingColor = null
+            optimisticRollBaseRollId = -1
+            optimisticRollPlayer = -1
+        }
 
         val prevGame = game
         val prevRollId = prevGame?.rollId ?: 0
@@ -2921,15 +3054,17 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
         val rolledNow = authState.rollId != prevRollId
         val playRollAudio = rolledNow && !suppressNextRollSfxForRollId
-        if (rolledNow || !wasOptimisticRolling) {
+        if (rolledNow || (rollResolved && !wasOptimisticRolling)) {
             suppressNextRollSfxForRollId = false
         }
 
         if (authState.version != prevVer || predictionMismatch) {
             playEventFeedback(authState, rolledNow = playRollAudio)
             startTurnTimer()
+            runAutomation()
         } else if (seatsChanged) {
             startTurnTimer()
+            runAutomation()
         }
 
         if (authState.phase == Phase.OVER) {
@@ -3102,8 +3237,13 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         optimisticRollTimeoutJob?.cancel()
         optimisticRollTimeoutJob = null
         optimisticRollingColor = null
+        optimisticRollBaseRollId = -1
+        optimisticRollPlayer = -1
         suppressNextRollSfxForRollId = false
         pendingOptimisticBaseVersion = -1
+        lastCoopMoveAtMs = 0L
+        lastCoopMoveActorId = ""
+        lastCoopMoveChoice = null
         lastBroadcastGameSeats = emptyList()
         isResyncingNetwork = false
         networkPingMs = 0L

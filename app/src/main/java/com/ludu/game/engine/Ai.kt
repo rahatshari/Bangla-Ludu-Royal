@@ -251,10 +251,10 @@ object Ai {
 
         // 7. Strategic Progression & Runner Sprint
         if (from != Board.YARD && to <= Board.LAST_TRACK) {
-            val stepGain = (to - from).coerceAtLeast(0)
+            val stepGain = if (to >= from) to - from else (Board.LAST_TRACK - from) + 1 + to
             if (needCaptureUrgently && from in 43..Board.LAST_TRACK) {
-                // Don't jam right at the locked home entrance when another token can hunt for our first capture!
-                s -= 18.0
+                // Keep tokens hunting opponents rather than stalling before unlocking Home
+                s -= 8.0
             } else {
                 // Accelerate leading runner when close to Home Column (36..50)
                 val sprintMultiplier = if (to >= 38) 1.55 else 0.95
@@ -325,10 +325,11 @@ object Ai {
                     continue
                 }
                 val oppAbs = Board.absolute(opp.color, oppRel) ?: continue
+                val oppMustLoop = engine.rules.mustCaptureToEnterHome && engine.sideCaptures(state, q) == 0
                 val dist = (abs - oppAbs + Board.TRACK_LENGTH) % Board.TRACK_LENGTH
-                if (dist in 1..6 && oppRel + dist <= Board.LAST_TRACK) {
+                if (dist in 1..6 && (oppRel + dist <= Board.LAST_TRACK || oppMustLoop)) {
                     threatenedDiceMask = threatenedDiceMask or (1 shl dist)
-                } else if (engine.rules.sixGivesExtraTurn && dist in 7..12 && oppRel + dist <= Board.LAST_TRACK) {
+                } else if (engine.rules.sixGivesExtraTurn && dist in 7..12 && (oppRel + dist <= Board.LAST_TRACK || oppMustLoop)) {
                     sixComboChasers++
                 }
             }

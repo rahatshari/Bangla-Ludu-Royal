@@ -17,6 +17,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -129,6 +131,7 @@ import com.ludu.game.net.Seat
 import com.ludu.game.net.SeatType
 import com.ludu.game.updater.ApkDownloadManager
 import com.ludu.game.updater.ApkDownloadStage
+import kotlinx.coroutines.delay
 
 // =================================================================== Shared 3D Royal Widgets & Scaffold
 
@@ -3730,6 +3733,11 @@ private class PerCourtDiceTracker(initialState: GameState) {
                     rollSeqs[c.ordinal] += 1
                 }
             }
+        } else if (state.phase == Phase.MOVE && state.pendingDice.isNotEmpty() && state.dice in 1..6 && state.lastEvent.type != EventType.ROLLED) {
+            // After moving a queued die or selecting another die in [6, 6, X], update displayed face cleanly without re-spinning
+            state.players.getOrNull(state.current)?.color?.let { c ->
+                faces[c.ordinal] = state.dice
+            }
         }
     }
 
@@ -3778,6 +3786,27 @@ fun GameScreen(
     }
     val timerFractionProvider: () -> Float = { if (vm.turnTimer.active) turnTimerAnim.value else 0f }
 
+    // Brief 3-second auto-dismissing notification OUTSIDE the board whenever a player newly goes offline
+    val offlineNames = vm.offlinePlayerNames
+    var seenOfflineNames by remember { mutableStateOf(offlineNames.toSet()) }
+    var offlineToastNames by remember { mutableStateOf<List<String>>(emptyList()) }
+    LaunchedEffect(offlineNames) {
+        val currentSet = offlineNames.toSet()
+        val newlyOffline = offlineNames.filter { it !in seenOfflineNames }
+        seenOfflineNames = currentSet
+        if (newlyOffline.isNotEmpty()) {
+            offlineToastNames = newlyOffline
+        } else {
+            offlineToastNames = offlineToastNames.filter { it in currentSet }
+        }
+    }
+    LaunchedEffect(offlineToastNames) {
+        if (offlineToastNames.isNotEmpty()) {
+            delay(3_200L)
+            offlineToastNames = emptyList()
+        }
+    }
+
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
@@ -3797,19 +3826,11 @@ fun GameScreen(
                     LudoBoard(
                         state = state,
                         rules = vm.rules,
-                        interactive = vm.isMyTurn,
+                        interactive = vm.canMoveCurrentTurn,
                         onToken = vm::onTokenClicked,
                         turnTimerFraction = timerFractionProvider,
                         modifier = Modifier.fillMaxSize(),
                     )
-                    if (vm.offlinePlayerNames.isNotEmpty()) {
-                        OfflinePlayersBoardBanner(
-                            offlineNames = vm.offlinePlayerNames,
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .padding(top = 8.dp, start = 10.dp, end = 10.dp),
-                        )
-                    }
                 }
                 Column(
                     Modifier
@@ -3833,9 +3854,7 @@ fun GameScreen(
                         VoiceChatBar3D(vm = vm, onRequestJoin = onRequestVoiceJoin, compact = true)
                     }
                     Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(top = if (vm.rules.stackedDiceRoll) 46.dp else 0.dp),
+                        Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         CourtDicePod3D(
@@ -3864,9 +3883,7 @@ fun GameScreen(
                         )
                     }
                     Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = if (vm.rules.stackedDiceRoll) 46.dp else 0.dp),
+                        Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         CourtDicePod3D(
@@ -3936,9 +3953,7 @@ fun GameScreen(
                 val bottomRightColor = courtColorAtCorner(ScreenCorner.BOTTOM_RIGHT, viewQuarterTurns)
 
                 Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = trayClearance),
+                    Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -3973,20 +3988,12 @@ fun GameScreen(
                         LudoBoard(
                             state = state,
                             rules = vm.rules,
-                            interactive = vm.isMyTurn,
+                            interactive = vm.canMoveCurrentTurn,
                             onToken = vm::onTokenClicked,
                             viewQuarterTurns = viewQuarterTurns,
                             turnTimerFraction = timerFractionProvider,
                             modifier = Modifier.fillMaxSize(),
                         )
-                        if (vm.offlinePlayerNames.isNotEmpty()) {
-                            OfflinePlayersBoardBanner(
-                                offlineNames = vm.offlinePlayerNames,
-                                modifier = Modifier
-                                    .align(Alignment.TopCenter)
-                                    .padding(top = 8.dp, start = 10.dp, end = 10.dp),
-                            )
-                        }
                     }
 
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -4019,6 +4026,20 @@ fun GameScreen(
 
                 Spacer(Modifier.height(2.dp))
             }
+        }
+
+        AnimatedVisibility(
+            visible = offlineToastNames.isNotEmpty(),
+            enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(tween(180)),
+            exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(tween(200)),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 4.dp, start = 12.dp, end = 12.dp),
+        ) {
+            OfflinePlayersBoardBanner(
+                offlineNames = offlineToastNames,
+                onDismiss = { offlineToastNames = emptyList() },
+            )
         }
     }
 
@@ -4110,11 +4131,18 @@ private fun GameTopCrestBar3D(
 ) {
     val btnSize = if (compact) 36.dp else 40.dp
     val ev = state.lastEvent
-    val eventSubtitle = when (ev.type) {
+    val partnerCanAssistNow = vm.canMoveCurrentTurn && !vm.isMyTurn
+    val eventSubtitle = if (partnerCanAssistNow) {
+        stringResource(R.string.partner_coop_can_move)
+    } else when (ev.type) {
         EventType.CAPTURED -> stringResource(R.string.ev_captured, nameOf(ev.player), nameOf(ev.victim))
         EventType.REACHED_HOME -> stringResource(R.string.ev_home, nameOf(ev.player))
         EventType.PLAYER_FINISHED -> stringResource(R.string.ev_finished, nameOf(ev.player))
-        EventType.NO_MOVE -> stringResource(R.string.ev_no_move, nameOf(ev.player), ev.dice).toLocalizedDigits(bengaliDigits)
+        EventType.NO_MOVE -> if (ev.dice in 1..6) {
+            stringResource(R.string.ev_no_move, nameOf(ev.player), ev.dice).toLocalizedDigits(bengaliDigits)
+        } else {
+            stringResource(R.string.turn_skipped_timeout, nameOf(ev.player))
+        }
         EventType.THREE_SIXES -> stringResource(R.string.ev_three_sixes, nameOf(ev.player))
         else -> buildList {
             if (vm.rules.rushDurationSeconds > 0) {
@@ -4160,7 +4188,7 @@ private fun GameTopCrestBar3D(
                 Text(
                     eventSubtitle,
                     fontSize = 10.5.sp,
-                    color = Color(0xFFBAE6FD),
+                    color = if (partnerCanAssistNow) Color(0xFF86EFAC) else Color(0xFFBAE6FD),
                     fontWeight = FontWeight.Bold,
                     lineHeight = 12.sp,
                     maxLines = 1,
@@ -4289,15 +4317,25 @@ private fun CourtDicePod3D(
     val podShape = RoundedCornerShape(16.dp)
     val podHeight = if (compact) 58.dp else 64.dp
     val diceSize = if (compact) 44.dp else 50.dp
+    val trayTotalHeight = if (compact) 45.dp else 50.dp
 
     if (playerIdx < 0) {
-        Box(
-            modifier
-                .height(podHeight)
-                .clip(podShape)
-                .background(Color(0xFF07163E).copy(alpha = 0.28f))
-                .border(1.dp, courtColor.ui.copy(alpha = 0.20f), podShape),
-        )
+        Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+            if (vm.rules.stackedDiceRoll && isTopRow) {
+                Spacer(Modifier.height(trayTotalHeight + 2.dp))
+            }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(podHeight)
+                    .clip(podShape)
+                    .background(Color(0xFF07163E).copy(alpha = 0.28f))
+                    .border(1.dp, courtColor.ui.copy(alpha = 0.20f), podShape),
+            )
+            if (vm.rules.stackedDiceRoll && !isTopRow) {
+                Spacer(Modifier.height(trayTotalHeight + 2.dp))
+            }
+        }
         return
     }
 
@@ -4308,6 +4346,7 @@ private fun CourtDicePod3D(
     val canRollHere = isCurrent && vm.isMyTurn && state.phase == Phase.ROLL
     val bubble = vm.chatBubbles[courtColor]
     val isMyPod = courtColor == vm.myPrimaryCourtColor
+    val isOfflineAi = vm.mode != Mode.LOCAL && seat?.type == SeatType.AI && seat.owner.startsWith("c")
 
     val bgBrush = if (isCurrent) {
         Brush.verticalGradient(listOf(Color(0xFF0F766E), Color(0xFF134E4A)))
@@ -4316,6 +4355,8 @@ private fun CourtDicePod3D(
     }
     val borderBrush = if (isCurrent) {
         Brush.verticalGradient(listOf(Color(0xFFFEF08A), LudoColors.Gold, Color(0xFF4ADE80)))
+    } else if (isOfflineAi) {
+        Brush.verticalGradient(listOf(Color(0xFFF87171).copy(alpha = 0.78f), Color(0xFF991B1B).copy(alpha = 0.85f)))
     } else {
         Brush.verticalGradient(listOf(courtColor.ui.copy(alpha = 0.7f), LudoColors.GoldDeep.copy(alpha = 0.75f)))
     }
@@ -4415,10 +4456,14 @@ private fun CourtDicePod3D(
                 Modifier
                     .size(avSize)
                     .clip(CircleShape)
-                    .background(Color(0xFF042F2E))
+                    .background(if (isOfflineAi) Color(0xFF3F1219) else Color(0xFF042F2E))
                     .border(
                         width = if (isSpeaking) 2.2.dp else 1.5.dp,
-                        color = if (isSpeaking) Color(0xFF4ADE80) else LudoColors.GoldLight,
+                        color = when {
+                            isSpeaking -> Color(0xFF4ADE80)
+                            isOfflineAi -> Color(0xFFF87171)
+                            else -> LudoColors.GoldLight
+                        },
                         shape = CircleShape,
                     ),
                 contentAlignment = Alignment.Center,
@@ -4430,26 +4475,115 @@ private fun CourtDicePod3D(
 
     @Composable
     fun PlayerPodInfo(alignEnd: Boolean, infoModifier: Modifier) {
+        val rawName = seat?.name ?: p.name
+        val displayName = if (isOfflineAi) rawName.substringBefore(" (").trim().ifBlank { rawName } else rawName
+        val showLifeHearts = !isOfflineAi && vm.rules.maxMissedTurns > 0 && seat?.type != SeatType.AI
+        val remainingLives = (vm.rules.maxMissedTurns - p.missedTurns).coerceIn(0, vm.rules.maxMissedTurns)
+        val showSixWarning = !isOfflineAi &&
+            isCurrent &&
+            state.phase != Phase.OVER &&
+            vm.rules.maxConsecutiveSixes == 3 &&
+            state.consecutiveSixes >= 2
+        val sideCaptures = if (vm.rules.teamPlay) {
+            state.players.filter { it.color.teamId == p.color.teamId }.sumOf { it.captures }
+        } else {
+            p.captures
+        }
+        val showHomeLock = !isOfflineAi && vm.rules.mustCaptureToEnterHome && sideCaptures == 0
+        val showRushScore = !isOfflineAi && vm.rules.rushDurationSeconds > 0
+        val hasStatusRow = showLifeHearts || showSixWarning || showHomeLock || showRushScore
+
         Column(
             modifier = infoModifier,
             horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start,
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             OutlinedGameText(
-                text = seat?.name ?: p.name,
-                fontSize = if (compact) 12.5.sp else 14.sp,
+                text = displayName,
+                fontSize = if (compact || isOfflineAi || hasStatusRow) 12.sp else 14.sp,
                 fillColor = if (isCurrent) Color(0xFFFFF59D) else Color.White,
                 outlineWidthPx = 3.5f,
                 textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
                 maxLines = 1,
             )
-            if (vm.rules.rushDurationSeconds > 0) {
-                Text(
-                    text = "★ ${p.score.formatLocalized(bengaliDigits)}",
-                    color = Color(0xFFFDE047),
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                )
+            if (isOfflineAi) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color(0xAA7F1D1D))
+                        .border(0.8.dp, Color(0xFFF87171).copy(alpha = 0.85f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFEF4444)),
+                    )
+                    Text(
+                        text = stringResource(R.string.player_offline_ai_badge),
+                        color = Color(0xFFFECACA),
+                        fontSize = 8.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        lineHeight = 10.sp,
+                        maxLines = 1,
+                    )
+                }
+            } else if (hasStatusRow) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (showRushScore) {
+                        Text(
+                            text = "★${p.score.formatLocalized(bengaliDigits)}",
+                            color = Color(0xFFFDE047),
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            lineHeight = 11.sp,
+                            maxLines = 1,
+                        )
+                    }
+                    if (showLifeHearts) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(1.5.dp), verticalAlignment = Alignment.CenterVertically) {
+                            for (lifeIdx in 0 until vm.rules.maxMissedTurns) {
+                                val alive = lifeIdx < remainingLives
+                                Text(
+                                    text = "♥",
+                                    color = if (alive) Color(0xFFFB7185) else Color(0xFF64748B).copy(alpha = 0.45f),
+                                    fontSize = 9.5.sp,
+                                    lineHeight = 11.sp,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                    if (showHomeLock) {
+                        Text(
+                            text = "🔒",
+                            fontSize = 8.5.sp,
+                            lineHeight = 11.sp,
+                            maxLines = 1,
+                        )
+                    }
+                    if (showSixWarning) {
+                        Text(
+                            text = stringResource(R.string.six_streak_warn),
+                            color = Color(0xFFFEF08A),
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            lineHeight = 10.sp,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(Color(0xCCB45309))
+                                .border(0.7.dp, Color(0xFFFACC15), RoundedCornerShape(4.dp))
+                                .padding(horizontal = 3.5.dp, vertical = 0.5.dp),
+                        )
+                    }
+                }
             }
         }
     }
@@ -4459,61 +4593,77 @@ private fun CourtDicePod3D(
         state.phase != Phase.OVER &&
         state.pendingDice.isNotEmpty() &&
         (state.pendingDice.size > 1 || state.phase == Phase.ROLL || state.lastEvent.type != EventType.ROLLED)
-    val trayTotalHeight = if (compact) 45.dp else 50.dp
+    val playablePendingIndices = if (showPlayerDiceTray && state.phase == Phase.MOVE) {
+        vm.playablePendingDieIndices()
+    } else {
+        emptySet()
+    }
 
-    Box(modifier) {
-        Row(
-            Modifier
+    @Composable
+    fun StackedDiceTraySlot() {
+        Box(
+            modifier = Modifier
                 .fillMaxWidth()
-                .height(podHeight)
-                .shadow(if (isCurrent) 8.dp else 3.dp, podShape)
-                .clip(podShape)
-                .background(bgBrush)
-                .border(width = if (isCurrent) 2.6.dp else 1.5.dp, brush = borderBrush, shape = podShape)
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                .height(trayTotalHeight + 2.dp),
+            contentAlignment = if (isTopRow) Alignment.BottomCenter else Alignment.TopCenter,
         ) {
-            if (isRightSide) {
-                CourtDiceSlot()
-                PlayerPodInfo(alignEnd = true, infoModifier = Modifier.weight(1f))
-                PlayerAvatarWithVoiceRing()
-            } else {
-                PlayerAvatarWithVoiceRing()
-                PlayerPodInfo(alignEnd = false, infoModifier = Modifier.weight(1f))
-                CourtDiceSlot()
+            AnimatedVisibility(
+                visible = showPlayerDiceTray,
+                enter = scaleIn(
+                    initialScale = 0.55f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMediumLow,
+                    ),
+                ) + fadeIn(tween(150)),
+                exit = scaleOut(targetScale = 0.65f, animationSpec = tween(140)) + fadeOut(tween(140)),
+            ) {
+                LudoStarPlayerDiceTray(
+                    pendingDice = state.pendingDice,
+                    activeDieIndex = state.activeDieIndex,
+                    playableIndices = playablePendingIndices,
+                    isMovePhase = state.phase == Phase.MOVE,
+                    isTopRow = isTopRow,
+                    interactive = vm.canMoveCurrentTurn,
+                    compact = compact,
+                    trayTotalHeight = trayTotalHeight,
+                    onSelectDie = vm::onSelectPendingDie,
+                )
             }
         }
+    }
 
-        AnimatedVisibility(
-            visible = showPlayerDiceTray,
-            enter = scaleIn(
-                initialScale = 0.55f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessMediumLow,
-                ),
-            ) + fadeIn(tween(150)),
-            exit = scaleOut(targetScale = 0.65f, animationSpec = tween(140)) + fadeOut(tween(140)),
-            modifier = Modifier
-                .align(if (isTopRow) Alignment.TopCenter else Alignment.BottomCenter)
-                .offset(y = if (isTopRow) -(trayTotalHeight + 2.dp) else (trayTotalHeight + 2.dp)),
-        ) {
-            LudoStarPlayerDiceTray(
-                pendingDice = state.pendingDice,
-                activeDieIndex = state.activeDieIndex,
-                isMovePhase = state.phase == Phase.MOVE,
-                isTopRow = isTopRow,
-                interactive = vm.isMyTurn,
-                compact = compact,
-                trayTotalHeight = trayTotalHeight,
-                onSelectDie = vm::onSelectPendingDie,
-            )
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        if (vm.rules.stackedDiceRoll && isTopRow) {
+            StackedDiceTraySlot()
         }
+        Box(Modifier.fillMaxWidth()) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(podHeight)
+                    .shadow(if (isCurrent) 8.dp else 3.dp, podShape)
+                    .clip(podShape)
+                    .background(bgBrush)
+                    .border(width = if (isCurrent) 2.6.dp else 1.5.dp, brush = borderBrush, shape = podShape)
+                    .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (isRightSide) {
+                    CourtDiceSlot()
+                    PlayerPodInfo(alignEnd = true, infoModifier = Modifier.weight(1f))
+                    PlayerAvatarWithVoiceRing()
+                } else {
+                    PlayerAvatarWithVoiceRing()
+                    PlayerPodInfo(alignEnd = false, infoModifier = Modifier.weight(1f))
+                    CourtDiceSlot()
+                }
+            }
 
-        val bubbleOffset = if (showPlayerDiceTray) (trayTotalHeight + 62.dp) else 64.dp
-        AnimatedVisibility(
-            visible = bubble != null,
+            val bubbleOffset = if (showPlayerDiceTray) (trayTotalHeight + 62.dp) else 64.dp
+            androidx.compose.animation.AnimatedVisibility(
+                visible = bubble != null,
             enter = scaleIn(
                 initialScale = 0.35f,
                 animationSpec = spring(
@@ -4631,6 +4781,10 @@ private fun CourtDicePod3D(
                     }
                 }
             }
+        }
+        }
+        if (vm.rules.stackedDiceRoll && !isTopRow) {
+            StackedDiceTraySlot()
         }
     }
 }
@@ -4849,32 +5003,34 @@ private fun QuickChat3DDialog(
 @Composable
 private fun OfflinePlayersBoardBanner(
     offlineNames: List<String>,
+    onDismiss: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     if (offlineNames.isEmpty()) return
     val joinedNames = offlineNames.joinToString(", ")
     Row(
         modifier = modifier
-            .shadow(8.dp, RoundedCornerShape(14.dp))
-            .clip(RoundedCornerShape(14.dp))
-            .background(Brush.horizontalGradient(listOf(Color(0xEE7F1D1D), Color(0xEE991B1B))))
-            .border(1.8.dp, Color(0xFFFCA5A5), RoundedCornerShape(14.dp))
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .shadow(8.dp, RoundedCornerShape(999.dp))
+            .clip(RoundedCornerShape(999.dp))
+            .background(Brush.horizontalGradient(listOf(Color(0xF07F1D1D), Color(0xF0991B1B))))
+            .border(1.4.dp, Color(0xFFFCA5A5), RoundedCornerShape(999.dp))
+            .clickable(onClick = onDismiss)
+            .padding(horizontal = 12.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
         Box(
             Modifier
-                .size(10.dp)
+                .size(8.dp)
                 .clip(CircleShape)
                 .background(Color(0xFFEF4444))
-                .border(1.5.dp, Color.White, CircleShape),
+                .border(1.2.dp, Color.White, CircleShape),
         )
         Text(
             text = stringResource(R.string.player_offline_board_banner, joinedNames),
             color = Color.White,
             fontWeight = FontWeight.ExtraBold,
-            fontSize = 12.5.sp,
+            fontSize = 11.5.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -4905,6 +5061,7 @@ private val miniDiePips: Map<Int, List<Offset>> = mapOf(
 private fun LudoStarPlayerDiceTray(
     pendingDice: List<Int>,
     activeDieIndex: Int,
+    playableIndices: Set<Int> = pendingDice.indices.toSet(),
     isMovePhase: Boolean,
     isTopRow: Boolean,
     interactive: Boolean,
@@ -4976,10 +5133,12 @@ private fun LudoStarPlayerDiceTray(
             horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
         ) {
             pendingDice.forEachIndexed { idx, die ->
+                val isPlayable = !isMovePhase || idx in playableIndices
                 Mini3DQueuedDie(
                     value = die,
                     isSelected = isMovePhase && idx == activeDieIndex,
-                    enabled = isMovePhase && interactive,
+                    playable = isPlayable,
+                    enabled = isMovePhase && interactive && isPlayable,
                     size = dieSize,
                     onClick = { onSelectDie(idx) },
                 )
@@ -4998,6 +5157,7 @@ private fun LudoStarPlayerDiceTray(
 private fun Mini3DQueuedDie(
     value: Int,
     isSelected: Boolean,
+    playable: Boolean = true,
     enabled: Boolean,
     size: Dp,
     onClick: () -> Unit,
@@ -5022,9 +5182,10 @@ private fun Mini3DQueuedDie(
         modifier = Modifier
             .size(size)
             .graphicsLayer {
-                val sc = if (isSelected) 1.10f else 0.96f
+                val sc = if (isSelected) 1.10f else if (playable) 0.96f else 0.90f
                 scaleX = sc
                 scaleY = sc
+                alpha = if (playable) 1f else 0.42f
                 translationY = if (isSelected) -1.5.dp.toPx() else 0f
             }
             .clip(RoundedCornerShape(8.dp))
@@ -5074,12 +5235,21 @@ private fun Mini3DQueuedDie(
                 )
             }
 
-            // 4. Active golden selection glow border (when selected to move)
+            // 4. Active golden selection glow border (or subtle clickable hint on other playable dice)
             if (isSelected) {
                 val glowAlpha = glowAlphaState?.value ?: 0.85f
                 val strokeW = 2.1.dp.toPx()
                 drawRoundRect(
                     color = Color(0xFFFDE047).copy(alpha = glowAlpha),
+                    topLeft = Offset(strokeW * 0.5f, strokeW * 0.5f),
+                    size = Size(w - strokeW, h - strokeW),
+                    cornerRadius = cr,
+                    style = Stroke(width = strokeW),
+                )
+            } else if (enabled) {
+                val strokeW = 1.2.dp.toPx()
+                drawRoundRect(
+                    color = Color(0x88FEF08A),
                     topLeft = Offset(strokeW * 0.5f, strokeW * 0.5f),
                     size = Size(w - strokeW, h - strokeW),
                     cornerRadius = cr,

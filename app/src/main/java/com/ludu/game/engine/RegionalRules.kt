@@ -108,8 +108,13 @@ object RegionalRules {
                 val opp = players[q]
                 val hitIndices = opp.tokens.indices.filter { Board.absolute(opp.color, opp.tokens[it]) == abs }
                 if (hitIndices.isEmpty()) continue
+                val lostStepPoints = hitIndices.sumOf { idx ->
+                    val rel = opp.tokens[idx].coerceAtLeast(0)
+                    if (idx == 0 && engine.rules.startWithOneOut) rel else rel + 1
+                }
                 players[q] = opp.copy(
                     tokens = opp.tokens.mapIndexed { idx, rel -> if (idx in hitIndices) Board.YARD else rel },
+                    score = (opp.score - lostStepPoints).coerceAtLeast(0),
                 )
                 newlyCut += hitIndices.size
                 victim = q
@@ -117,7 +122,10 @@ object RegionalRules {
             }
             if (newlyCut == 0) return after
 
-            players[roller] = players[roller].copy(captures = players[roller].captures + newlyCut)
+            players[roller] = players[roller].copy(
+                captures = players[roller].captures + newlyCut,
+                score = players[roller].score + newlyCut * GameEngine.RUSH_CAPTURE_BONUS,
+            )
             return after.copy(
                 players = players,
                 lastEvent = after.lastEvent.copy(

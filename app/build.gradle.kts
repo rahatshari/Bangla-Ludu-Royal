@@ -17,8 +17,8 @@ fun computeVersionCodeFromName(verName: String, fallback: Int = 30100): Int {
 }
 
 val rawReleaseTag = (project.findProperty("releaseTag") as? String)?.trim().orEmpty()
-val resolvedVersionName = rawReleaseTag.removePrefix("v").removePrefix("V").ifBlank { "3.1.6" }
-val resolvedVersionCode = computeVersionCodeFromName(resolvedVersionName, fallback = 30106)
+val resolvedVersionName = rawReleaseTag.removePrefix("v").removePrefix("V").ifBlank { "3.1.7" }
+val resolvedVersionCode = computeVersionCodeFromName(resolvedVersionName, fallback = 30107)
 
 android {
     namespace = "com.ludu.game"

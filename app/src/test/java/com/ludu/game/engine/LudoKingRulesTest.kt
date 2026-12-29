@@ -1,5 +1,10 @@
 package com.ludu.game.engine
 
+import com.ludu.game.net.Seat
+import com.ludu.game.net.SeatType
+import com.ludu.game.ui.Mode
+import com.ludu.game.ui.TeamCoopAuth
+import com.ludu.game.ui.hopStepsFor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -9,7 +14,7 @@ import org.junit.Test
 class LudoKingRulesTest {
 
     @Test
-    fun quickModeRequiresCaptureForHomeAndWinsOnFirstTokenHome() {
+    fun quickModeLoopsAroundTrackUntilCaptureThenUnlocksHomeAndWinsOnFirstToken() {
         val rules = RuleSet.forOfflineVariation(OfflineVariation.QUICK, teamUp = false)
         assertEquals(1, rules.tokensToWin)
         assertTrue(rules.mustCaptureToEnterHome)
@@ -17,17 +22,31 @@ class LudoKingRulesTest {
         assertEquals(OfflineVariation.QUICK, rules.detectVariation())
 
         val engine = GameEngine(rules)
-        // Token 0 at rel 50 (one step before home column), 0 captures -> cannot enter home column
-        val blockedState = engine.newGame(listOf(PlayerColor.RED, PlayerColor.YELLOW), listOf("A", "B")).copy(
+        // Token 0 at rel 50 (one step before home column), 0 captures -> CANNOT enter home column,
+        // loops smoothly around the main track (50 + 2 -> rel 1) instead of deadlocking!
+        val lockedState = engine.newGame(listOf(PlayerColor.RED, PlayerColor.YELLOW), listOf("A", "B")).copy(
             players = listOf(
                 PlayerState(PlayerColor.RED, "A", listOf(50, Board.YARD, Board.YARD, Board.YARD), captures = 0),
                 PlayerState(PlayerColor.YELLOW, "B", listOf(0, Board.YARD, Board.YARD, Board.YARD), captures = 0),
             ),
         )
-        assertNull(engine.target(blockedState, owner = 0, token = 0, dice = 2))
+        assertEquals(1, engine.target(lockedState, owner = 0, token = 0, dice = 2))
+        assertEquals(0, engine.target(lockedState, owner = 0, token = 0, dice = 1))
+        val looped = engine.move(engine.roll(lockedState, 2), MoveChoice(0, 0))
+        assertEquals(1, looped.players[0].tokens[0])
+        assertEquals(2, hopStepsFor(looped.lastEvent))
+
+        // Once 1 capture is achieved, home column unlocks cleanly (50 + 2 -> 52 inside home column)
+        val unlockedState = lockedState.copy(
+            players = listOf(
+                PlayerState(PlayerColor.RED, "A", listOf(50, Board.YARD, Board.YARD, Board.YARD), captures = 1),
+                PlayerState(PlayerColor.YELLOW, "B", listOf(0, Board.YARD, Board.YARD, Board.YARD), captures = 0),
+            ),
+        )
+        assertEquals(52, engine.target(unlockedState, owner = 0, token = 0, dice = 2))
 
         // After 1 capture, bringing 1 token to Board.FINISH (56) immediately wins the Quick match!
-        val readyToWin = blockedState.copy(
+        val readyToWin = lockedState.copy(
             players = listOf(
                 PlayerState(PlayerColor.RED, "A", listOf(54, Board.YARD, Board.YARD, Board.YARD), captures = 1),
                 PlayerState(PlayerColor.YELLOW, "B", listOf(0, Board.YARD, Board.YARD, Board.YARD), captures = 0),
@@ -40,7 +59,7 @@ class LudoKingRulesTest {
     }
 
     @Test
-    fun rushModeAccumulatesScoreAndFinishesByHighestScore() {
+    fun rushModeAccumulatesScoreDeductsCapturedStepsAndFinishesByHighestScore() {
         val rules = RuleSet.forOfflineVariation(OfflineVariation.RUSH, teamUp = false)
         assertEquals(300, rules.rushDurationSeconds)
         assertEquals(3, rules.maxMissedTurns)
@@ -59,6 +78,21 @@ class LudoKingRulesTest {
         val finished = engine.finishByRushScore(afterMove)
         assertEquals(Phase.OVER, finished.phase)
         assertEquals(listOf(0, 1), finished.ranking)
+
+        // Verify Rush capture deducts the victim's lost step points (preventing infinite point farming)
+        // Put YELLOW token 0 (started on 0) at YELLOW rel 10 -> abs (26+10)%52 = 36, with score = 10.
+        // Put RED token 0 at RED rel 33 -> abs 33; RED rolls 3 -> lands on abs 36, cutting YELLOW!
+        val beforeCut = base.copy(
+            players = listOf(
+                PlayerState(PlayerColor.RED, "A", listOf(33, Board.YARD, Board.YARD, Board.YARD), score = 33),
+                PlayerState(PlayerColor.YELLOW, "B", listOf(10, Board.YARD, Board.YARD, Board.YARD), score = 10),
+            ),
+        )
+        val afterCut = engine.move(engine.roll(beforeCut, 3), MoveChoice(0, 0))
+        assertEquals(EventType.CAPTURED, afterCut.lastEvent.type)
+        assertEquals(Board.YARD, afterCut.players[1].tokens[0])
+        assertEquals(33 + 3 + GameEngine.RUSH_CAPTURE_BONUS, afterCut.players[0].score)
+        assertEquals(0, afterCut.players[1].score) // Lost all 10 step points of the captured token!
     }
 
     @Test
@@ -86,31 +120,91 @@ class LudoKingRulesTest {
         for (v in OfflineVariation.entries) {
             val r = RuleSet.forOfflineVariation(v, teamUp = false, turnTimerSeconds = 30)
             assertFalse("Variation $v must not enable teamPlay", r.teamPlay)
-            assertTrue("Variation $v must not include regional custom rules", r.customRules.isEmpty())
+            assertFalse("Variation $v must not be classified as Custom Team Ludo", r.isCustomTeamLudu())
+            assertTrue("Variation $v must enable Safe Pair", r.doubleIsSafe)
+            assertEquals("Variation $v must only include standard pair_cuts_pair", setOf("pair_cuts_pair"), r.customRules)
+
+            val rTeamUp = RuleSet.forOfflineVariation(v, teamUp = true, turnTimerSeconds = 30)
+            assertTrue("TeamUp $v must enable teamPlay", rTeamUp.teamPlay)
+            assertFalse("Standard TeamUp $v must NEVER be classified as Custom Team Ludo", rTeamUp.isCustomTeamLudu())
         }
+        assertTrue(RuleSet.customTeamLuduDefault().isCustomTeamLudu())
     }
 
     @Test
-    fun skipTurnForfeitsTurnAndAdvancesToNextPlayer() {
+    fun standardLudoProtectsPairFromSingleTokenAndPairCutsPairWithRushScoring() {
+        val rules = RuleSet.forOfflineVariation(OfflineVariation.RUSH, teamUp = false)
+        val engine = GameEngine(rules)
+        // GREEN has a Safe Pair (2 tokens) at GREEN rel 2 -> abs (13 + 2) % 52 = 15 (unsafe square).
+        // RED has token 0 at rel 13 and token 1 at rel 12.
+        val base = engine.newGame(listOf(PlayerColor.RED, PlayerColor.GREEN), listOf("Red", "Green")).copy(
+            players = listOf(
+                PlayerState(PlayerColor.RED, "Red", listOf(13, 12, Board.YARD, Board.YARD), score = 26),
+                PlayerState(PlayerColor.GREEN, "Green", listOf(2, 2, Board.YARD, Board.YARD), score = 5),
+            ),
+        )
+        // Step 1: RED moves single token 0 onto abs 15 (rolls 2) -> CANNOT cut GREEN's Safe Pair!
+        val afterSingle = engine.move(engine.roll(base, 2), MoveChoice(0, 0))
+        assertEquals(EventType.MOVED, afterSingle.lastEvent.type)
+        assertEquals(listOf(2, 2, Board.YARD, Board.YARD), afterSingle.players[1].tokens)
+        assertEquals(0, afterSingle.players[0].captures)
+        assertEquals(1, afterSingle.current) // No capture bonus turn
+
+        // Step 2: RED's turn again — moves 2nd token (token 1, rel 12 + 3 -> 15) to form RED's own Pair -> CUTS GREEN's Pair!
+        val redTurnAgain = afterSingle.copy(current = 0, phase = Phase.ROLL)
+        val afterPairCut = engine.move(engine.roll(redTurnAgain, 3), MoveChoice(0, 1))
+        assertEquals(EventType.CAPTURED, afterPairCut.lastEvent.type)
+        assertEquals(listOf(Board.YARD, Board.YARD, Board.YARD, Board.YARD), afterPairCut.players[1].tokens)
+        assertEquals(2, afterPairCut.players[0].captures)
+        assertEquals(0, afterPairCut.current) // Bonus roll earned from Pair Cuts Pair!
+        // Rush score check: RED gained +2 (step 1) + 3 (step 2) + 2*15 (pair cut bonus) = 26 + 35 = 61; GREEN lost 2 + 3 = 5 -> 0!
+        assertEquals(26 + 2 + 3 + 2 * GameEngine.RUSH_CAPTURE_BONUS, afterPairCut.players[0].score)
+        assertEquals(0, afterPairCut.players[1].score)
+    }
+
+    @Test
+    fun skipTurnForfeitsTurnAndEmitsZeroDiceTimeoutEventDistinctFromNoMoveRoll() {
         val rules = RuleSet.standardLudo(turnTimerSeconds = 30)
         val engine = GameEngine(rules)
         val start = engine.newGame(listOf(PlayerColor.RED, PlayerColor.YELLOW), listOf("A", "B"))
         assertEquals(0, start.current)
         assertEquals(Phase.ROLL, start.phase)
 
-        // Player 0 times out in ROLL phase -> turn skipped directly to Player 1
+        // Player 0 times out in ROLL phase -> turn skipped directly to Player 1 with dice = 0
         val skippedFromRoll = engine.skipTurn(start)
         assertEquals(1, skippedFromRoll.current)
         assertEquals(Phase.ROLL, skippedFromRoll.phase)
         assertEquals(0, skippedFromRoll.consecutiveSixes)
+        assertEquals(EventType.NO_MOVE, skippedFromRoll.lastEvent.type)
+        assertEquals(0, skippedFromRoll.lastEvent.dice)
 
-        // Player 1 rolls 6 (enters MOVE phase) then times out -> turn skipped directly back to Player 0
+        // Player 1 rolls 6 (enters MOVE phase) then times out -> turn skipped directly back to Player 0 with dice = 0
         val rolled = engine.roll(skippedFromRoll, 6)
         assertEquals(Phase.MOVE, rolled.phase)
         val skippedFromMove = engine.skipTurn(rolled)
         assertEquals(0, skippedFromMove.current)
         assertEquals(Phase.ROLL, skippedFromMove.phase)
         assertTrue(skippedFromMove.movable.isEmpty())
+        assertEquals(EventType.NO_MOVE, skippedFromMove.lastEvent.type)
+        assertEquals(0, skippedFromMove.lastEvent.dice)
+    }
+
+    @Test
+    fun masterModeRespectsBlockadeAcrossLoopAroundTrack() {
+        val rules = RuleSet.forOfflineVariation(OfflineVariation.MASTER, teamUp = false)
+        val engine = GameEngine(rules)
+        // RED at rel 49 (captures=0), GREEN blockade at abs 1 -> GREEN rel = (1 - 13 + 52) % 52 = 40.
+        // RED rolling 4 would pass rel 50 -> 0 -> 1 (blocked!) -> 2, so move must be rejected.
+        val greenRelAtAbs1 = (1 - PlayerColor.GREEN.startIndex + Board.TRACK_LENGTH) % Board.TRACK_LENGTH
+        val state = engine.newGame(listOf(PlayerColor.RED, PlayerColor.GREEN), listOf("R", "G")).copy(
+            players = listOf(
+                PlayerState(PlayerColor.RED, "R", listOf(49, Board.YARD, Board.YARD, Board.YARD), captures = 0),
+                PlayerState(PlayerColor.GREEN, "G", listOf(greenRelAtAbs1, greenRelAtAbs1, Board.YARD, Board.YARD), captures = 0),
+            ),
+        )
+        assertNull(engine.target(state, owner = 0, token = 0, dice = 4))
+        // Rolling 2 lands on rel 0 (before abs 1 blockade) -> allowed!
+        assertEquals(0, engine.target(state, owner = 0, token = 0, dice = 2))
     }
 
     @Test
@@ -158,6 +252,7 @@ class LudoKingRulesTest {
         )
         val afterSix = engine.roll(endgame, 6)
         assertEquals(EventType.NO_MOVE, afterSix.lastEvent.type)
+        assertEquals(6, afterSix.lastEvent.dice)
         assertEquals(Phase.ROLL, afterSix.phase)
         assertEquals(1, afterSix.current) // Turn must pass immediately to Green (no extra turn on unusable 6)
     }
@@ -319,5 +414,87 @@ class LudoKingRulesTest {
         )
         val chosen = Ai.chooseMove(engine, tacticalState, AiDifficulty.HARD)
         assertEquals(MoveChoice(0, 1), chosen)
+    }
+
+    @Test
+    fun twoSixesSelectPendingDieEmitsNoneAndPlayableIndicesMatchBoardState() {
+        val rules = RuleSet.customTeamLuduDefault()
+        val engine = GameEngine(rules)
+        val base = engine.newGame(
+            listOf(PlayerColor.RED, PlayerColor.GREEN, PlayerColor.YELLOW, PlayerColor.BLUE),
+            listOf("Red", "Green", "Yellow", "Blue"),
+        )
+        // Roll 6, 6, 3 with all tokens still in Yard -> pendingDice = [6, 6, 3]
+        val r1 = engine.roll(base, 6)
+        val r2 = engine.roll(r1, 6)
+        val r3 = engine.roll(r2, 3)
+        assertEquals(Phase.MOVE, r3.phase)
+        assertEquals(listOf(6, 6, 3), r3.pendingDice)
+        assertEquals(6, r3.dice)
+        // With all tokens in Yard, only indices 0 and 1 (the two 6s) are playable; index 2 (die 3) is unplayable
+        assertEquals(setOf(0, 1), engine.playablePendingDieIndices(r3))
+        // Tapping unplayable die 3 returns unchanged state
+        assertEquals(r3, engine.selectPendingDie(r3, 2))
+
+        // Play first 6 to release Red token 0 onto square 0 -> remaining queue [6, 3]
+        val afterFirstSix = engine.move(r3, MoveChoice(0, 0))
+        assertEquals(Phase.MOVE, afterFirstSix.phase)
+        assertEquals(listOf(6, 3), afterFirstSix.pendingDice)
+        assertEquals(EventType.RELEASED, afterFirstSix.lastEvent.type)
+        assertEquals(1, hopStepsFor(afterFirstSix.lastEvent))
+        // Now BOTH remaining dice (6 at index 0, 3 at index 1) are playable!
+        assertEquals(setOf(0, 1), engine.playablePendingDieIndices(afterFirstSix))
+
+        // Switch active die from 6 -> 3: must emit EventType.NONE with 0 hop steps so BoardView never replays hop or locks touches!
+        val selectedThree = engine.selectPendingDie(afterFirstSix, 1)
+        assertEquals(1, selectedThree.activeDieIndex)
+        assertEquals(3, selectedThree.dice)
+        assertEquals(EventType.NONE, selectedThree.lastEvent.type)
+        assertEquals(0, hopStepsFor(selectedThree.lastEvent))
+        assertEquals(listOf(MoveChoice(0, 0)), selectedThree.movable)
+
+        // Move token 0 by 3 -> lands cleanly on square 3 with remaining queue [6]
+        val afterThree = engine.move(selectedThree, MoveChoice(0, 0))
+        assertEquals(3, afterThree.players[0].tokens[0])
+        assertEquals(listOf(6), afterThree.pendingDice)
+        assertEquals(6, afterThree.dice)
+    }
+
+    @Test
+    fun teamCoopAuthAllowsLiveHumanPartnerIn2v2AndBlocksOpponentsAndAi() {
+        // Team 0: Red (Host LOCAL) + Yellow (Client c1 REMOTE)
+        // Team 1: Green (Client c2 REMOTE) + Blue (Client c3 REMOTE)
+        val seats = listOf(
+            Seat(PlayerColor.RED, "Host", SeatType.LOCAL, owner = "host"),
+            Seat(PlayerColor.GREEN, "Opp1", SeatType.REMOTE, owner = "c2"),
+            Seat(PlayerColor.YELLOW, "Partner", SeatType.REMOTE, owner = "c1"),
+            Seat(PlayerColor.BLUE, "Opp2", SeatType.REMOTE, owner = "c3"),
+        )
+        val custom2v2 = RuleSet.customTeamLuduDefault()
+        val standard2v2 = RuleSet.forOfflineVariation(OfflineVariation.CLASSIC, teamUp = true)
+        val soloRules = RuleSet.standardLudo()
+
+        // Red's turn (index 0, Host): Yellow partner c1 CAN act on Host's move in both Custom 2v2 and Standard 2v2!
+        assertTrue(TeamCoopAuth.canClientActOnMove(custom2v2, seats, currentPlayerIndex = 0, clientId = "c1"))
+        assertTrue(TeamCoopAuth.canClientActOnMove(standard2v2, seats, currentPlayerIndex = 0, clientId = "c1"))
+        assertTrue(TeamCoopAuth.canDeviceActOnMove(Mode.CLIENT, custom2v2, seats, currentPlayerIndex = 0, myClientId = "c1"))
+
+        // Opponents c2 & c3 are strictly blocked on Red's turn
+        assertFalse(TeamCoopAuth.canClientActOnMove(custom2v2, seats, currentPlayerIndex = 0, clientId = "c2"))
+        assertFalse(TeamCoopAuth.canClientActOnMove(custom2v2, seats, currentPlayerIndex = 0, clientId = "c3"))
+        assertFalse(TeamCoopAuth.canDeviceActOnMove(Mode.CLIENT, custom2v2, seats, currentPlayerIndex = 0, myClientId = "c2"))
+
+        // Yellow's turn (index 2, c1): Host (Red) CAN assist Yellow; Green's turn (index 1, c2): Host CANNOT assist Green, Blue (c3) CAN!
+        assertTrue(TeamCoopAuth.canDeviceActOnMove(Mode.HOST, custom2v2, seats, currentPlayerIndex = 2, myClientId = "host"))
+        assertFalse(TeamCoopAuth.canDeviceActOnMove(Mode.HOST, custom2v2, seats, currentPlayerIndex = 1, myClientId = "host"))
+        assertTrue(TeamCoopAuth.canClientActOnMove(custom2v2, seats, currentPlayerIndex = 1, clientId = "c3"))
+
+        // Solo mode (teamPlay = false): partner cannot act on someone else's turn
+        assertFalse(TeamCoopAuth.canClientActOnMove(soloRules, seats, currentPlayerIndex = 0, clientId = "c1"))
+        assertFalse(TeamCoopAuth.canDeviceActOnMove(Mode.HOST, soloRules, seats, currentPlayerIndex = 2, myClientId = "host"))
+
+        // If Yellow went offline and became AI, Host does not fight AI's turn automation
+        val seatsWithAiPartner = seats.mapIndexed { i, s -> if (i == 2) s.copy(type = SeatType.AI) else s }
+        assertFalse(TeamCoopAuth.canDeviceActOnMove(Mode.HOST, custom2v2, seatsWithAiPartner, currentPlayerIndex = 2, myClientId = "host"))
     }
 }
